@@ -35,9 +35,12 @@ from core.lens import (
     TARGET_PRESETS,
     LensMetadata,
     LensProfile,
+    analyze_lens_sample,
     generate_calibration_target,
     generate_required_samples,
+    load_calibration_image,
     read_exif,
+    render_diagnostic_overlay,
     save_calibration_target_png,
     save_calibration_target_svg,
 )
@@ -152,6 +155,16 @@ class LensLabTab(QWidget):
         attach_row.addWidget(self.attach_flat_btn)
         form.addRow(attach_row)
 
+        analyze_row = QHBoxLayout()
+        self.analyze_row_btn = QPushButton("ANALYZE ROW")
+        self.analyze_row_btn.clicked.connect(self.analyze_selected_row)
+        analyze_row.addWidget(self.analyze_row_btn)
+
+        self.analyze_all_btn = QPushButton("ANALYZE ALL")
+        self.analyze_all_btn.clicked.connect(self.analyze_all_rows)
+        analyze_row.addWidget(self.analyze_all_btn)
+        form.addRow(analyze_row)
+
         io_row = QHBoxLayout()
         self.save_profile_btn = QPushButton("SAVE .vplens.json")
         self.save_profile_btn.clicked.connect(self.save_profile)
@@ -174,9 +187,9 @@ class LensLabTab(QWidget):
         # Right panel: Capture Matrix table + Preview Canvas
         splitter = QSplitter(Qt.Orientation.Vertical)
 
-        self.table = QTableWidget(0, 6)
+        self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels(
-            ["Focal (mm)", "Aperture", "Focus", "Chart Image", "Flat-Field", "Camera / EXIF"]
+            ["Focal (mm)", "Aperture", "Focus", "Chart Image", "Flat-Field", "Camera / EXIF", "Analysis"]
         )
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -294,6 +307,11 @@ class LensLabTab(QWidget):
                 row, 4, QTableWidgetItem(Path(s.flat_field_image_path).name if s.flat_field_image_path else "—")
             )
             self.table.setItem(row, 5, QTableWidgetItem(s.camera_body or "—"))
+            if s.analyzed:
+                summary = f"k1={s.distortion.k1:+.3f} | CA={s.chromatic_aberration.max_corner_shift_px:.1f}px | Vig={s.vignetting.corner_falloff_ev:+.1f}EV"
+            else:
+                summary = "Pending"
+            self.table.setItem(row, 6, QTableWidgetItem(summary))
 
     def attach_chart_image(self):
         if self.profile is None:
@@ -362,6 +380,56 @@ class LensLabTab(QWidget):
         self._refresh_table()
         self.table.selectRow(row)
         self.status_label.setText(f"Attached flat-field {Path(path).name} to row {row + 1}")
+
+    def analyze_selected_row(self):
+        if self.profile is None:
+            QMessageBox.information(self, "No Profile", "Build or load a lens profile first.")
+            return
+        row = self.table.currentRow()
+        if row < 0:
+            row = 0
+        sample = self.profile.samples[row]
+        if not sample.chart_image_path:
+            QMessageBox.warning(self, "No Chart Image", "Attach a calibration chart image to this row first.")
+            return
+        try:
+            sample, diag = analyze_lens_sample(sample, self.profile.metadata)
+            rgb = load_calibration_image(sample.chart_image_path)
+            vis = render_diagnostic_overlay(rgb, sample, diag)
+            self._display_rgb(vis)
+            self._refresh_table()
+            self.table.selectRow(row)
+            self.status_label.setText(
+                f"Analyzed row {row + 1}: {diag.corners_detected} corners | "
+                f"k1={sample.distortion.k1:+.4f}, CA={sample.chromatic_aberration.max_corner_shift_px:.2f}px, "
+                f"Vig={sample.vignetting.corner_falloff_ev:+.2f}EV"
+            )
+        except Exception as exc:
+            QMessageBox.critical(self, "Analysis Failed", str(exc))
+
+    def analyze_all_rows(self):
+        if self.profile is None:
+            QMessageBox.information(self, "No Profile", "Build or load a lens profile first.")
+            return
+        analyzed_count = 0
+        last_vis = None
+        errors = []
+        for idx, sample in enumerate(self.profile.samples):
+            if not sample.chart_image_path:
+                continue
+            try:
+                sample, diag = analyze_lens_sample(sample, self.profile.metadata)
+                rgb = load_calibration_image(sample.chart_image_path)
+                last_vis = render_diagnostic_overlay(rgb, sample, diag)
+                analyzed_count += 1
+            except Exception as exc:
+                errors.append(f"Row {idx + 1}: {exc}")
+        self._refresh_table()
+        if last_vis is not None:
+            self._display_rgb(last_vis)
+        if errors:
+            QMessageBox.warning(self, "Some Rows Failed", "\n".join(errors))
+        self.status_label.setText(f"Analyzed {analyzed_count} sample(s).")
 
     def save_profile(self):
         if self.profile is None:

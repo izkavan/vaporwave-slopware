@@ -39,20 +39,20 @@ Detect, archive, visualize, recreate, exaggerate, and export optical characteris
   - [x] Zero-dependency EXIF metadata auto-reader (`core/lens/exif.py`) supporting JPEG, TIFF, and RAW (`.ARW`/`.DNG`), verified on Sony `ILCE-7RM3A` `.ARW`.
   - [x] Initial **LENS LAB** tab (`ui_lens.py`) wired into `vapor_ui.py` for generating/exporting targets, building capture matrices, attaching shots with EXIF auto-fill, and saving/loading `.vplens.json` profiles.
 
-### Phase 1B — Optical Characteristic Detection Engine
-- [ ] **Geometric Distortion** (`k1, k2, k3, p1, p2` Brown-Conrady model + focal/principal point):
-  - [ ] Detect ChArUco / checkerboard corners via OpenCV (`cv2.findChessboardCornersSB` / `cv2.aruco`).
-  - [ ] Solve radial (barrel / pincushion / mustache) and tangential distortion per sample point.
-- [ ] **Lateral Chromatic Aberration (CA)**:
-  - [ ] Measure sub-pixel corner/edge offsets independently across R, G, and B channels.
-  - [ ] Fit per-channel radial scaling / distortion deltas relative to Green.
-- [ ] **Vignetting (Light Falloff)**:
-  - [ ] Fit radial luminance falloff curve ($1 + v_1 r^2 + v_2 r^4 + v_3 r^6$) from flat-field or white-background regions of the chart.
-- [ ] **Color Cast & Contrast**:
-  - [ ] Detect reference color patches and fit a 3×3 color correction/character matrix + black/white point offset.
-- [ ] **Sharpness / Edge Falloff & Focus Breathing** *(stretch / refinement)*:
-  - [ ] Estimate center vs. midframe vs. corner acutance (MTF proxy) for wide-open vs. stopped-down comparison.
-  - [ ] Compare effective FOV between near and far focus shots to quantify focus breathing.
+### Phase 1B — Optical Characteristic Detection Engine *(Complete)*
+- [x] **Geometric Distortion** (`k1, k2, k3, p1, p2` Brown-Conrady model + focal/principal point) in `core/lens/analyzer.py`:
+  - [x] Detect & sub-pixel refine ChArUco corners via OpenCV (`cv2.aruco.CharucoDetector` + `cornerSubPix`).
+  - [x] Solve radial (barrel / pincushion / mustache) and tangential distortion per sample point + effective FOV.
+- [x] **Lateral Chromatic Aberration (CA)**:
+  - [x] Measure sub-pixel corner offsets independently across R, G, and B channels.
+  - [x] Fit per-channel radial scaling & `k1` deltas relative to Green + corner shift in pixels.
+- [x] **Vignetting (Light Falloff)**:
+  - [x] Fit radial luminance falloff curve ($1 + v_1 r^2 + v_2 r^4 + v_3 r^6$) from dedicated flat-field shots or chart white-background fallback.
+- [x] **Color Cast & Contrast**:
+  - [x] Project the 18 reference color/gray patches via ChArUco homography and fit a regularized 3×3 color character matrix, neutral WB shift, and gray-ramp contrast gamma.
+- [x] **Sharpness / Edge Falloff & Visual Diagnostics**:
+  - [x] Measure center, midframe, and edge/corner contrast-normalized acutance + effective FOV (for near vs. far focus-breathing tracking).
+  - [x] Render visual diagnostic overlay (detected corners, 25× magnified R/B CA vectors, sampled color patch boxes, and Vaporwave HUD) wired into **LENS LAB** (`ANALYZE ROW` / `ANALYZE ALL`).
 
 ### Phase 1C — Interpolation, Emulation & Exaggeration
 - [ ] **Parameter Interpolation Engine**:

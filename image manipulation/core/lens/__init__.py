@@ -1,5 +1,16 @@
 """Lens characterization, archiving, and emulation engine (Initiative 1)."""
 
+from .analyzer import (
+    AnalysisDiagnostics,
+    analyze_chromatic_aberration,
+    analyze_color,
+    analyze_distortion,
+    analyze_lens_sample,
+    analyze_sharpness,
+    analyze_vignetting,
+    load_calibration_image,
+    render_diagnostic_overlay,
+)
 from .exif import ExifInfo, read_exif
 from .profile import (
     SCHEMA_VERSION,
@@ -57,4 +68,13 @@ __all__ = [
     "generate_calibration_target",
     "save_calibration_target_png",
     "save_calibration_target_svg",
+    "AnalysisDiagnostics",
+    "load_calibration_image",
+    "analyze_distortion",
+    "analyze_chromatic_aberration",
+    "analyze_vignetting",
+    "analyze_color",
+    "analyze_sharpness",
+    "analyze_lens_sample",
+    "render_diagnostic_overlay",
 ]
