@@ -27,21 +27,17 @@ Before adding large subsystems, light decoupling ensures all new features work a
 
 Detect, archive, visualize, recreate, exaggerate, and export optical characteristics of both **prime** and **zoom** lenses.
 
-### Phase 1A — Calibration Target & Profile Schema
-- [ ] **Calibration Target Generator** (`core/lens/target_gen.py`):
-  - [ ] Generate printable/displayable high-res calibration charts (PNG + PDF/SVG):
-    - ChArUco / Checkerboard grid for sub-pixel geometric distortion & camera intrinsics.
-    - High-contrast radial/edge features for lateral chromatic aberration (CA) & center-to-corner sharpness falloff.
-    - Standardized color patch strip (sRGB reference patches + neutral gray ramp) for color cast & contrast profiling.
-  - [ ] Include an in-app "Shooting Guide" explaining flat-field (vignette) and chart capture distance/lighting.
-- [ ] **Lens Profile Archive Format** (`.vplens.json`):
-  - [ ] Define versioned JSON schema storing:
-    - Lens metadata: name, mount, type (`prime` | `zoom`), sensor dimensions / crop factor, focal length range (`min_mm`, `max_mm`), aperture range (`min_f`, `max_f`).
-    - Sample matrix keyed by `(focal_length_mm, aperture_fstop, focus_tier)`:
-      - **Prime lenses:** 4 core anchor points — `(wide_open, near)`, `(wide_open, far)`, `(stopped_down, near)`, `(stopped_down, far)`.
-      - **Zoom lenses:** Anchor sets at `min_mm` and `max_mm` (8 core points), plus support for arbitrary intermediate focal lengths & apertures.
-    - Measured optical coefficients per sample (distortion, CA, vignetting, color matrix, sharpness falloff).
-  - [ ] EXIF metadata auto-reader (optional `exifread`/`Pillow`) to auto-populate focal length, aperture, and camera body from uploaded calibration shots.
+### Phase 1A — Calibration Target & Profile Schema *(Complete)*
+- [x] **Calibration Target Generator** (`core/lens/target_gen.py`):
+  - [x] Generate printable/displayable high-res calibration charts (PNG + SVG, presets for 4K/1080p monitors & A4/US Letter 300 DPI):
+    - 13×8 ChArUco board (84 sub-pixel corners, `DICT_4X4_250`) for geometric distortion & camera intrinsics.
+    - 4 outer corner 36-spoke Siemens stars for lateral chromatic aberration (CA) & center-to-corner sharpness falloff.
+    - Standardized 18-patch sRGB color & neutral gray strip for color cast & contrast profiling.
+  - [x] In-app "Shooting Guide" explaining flat-field (vignette) and chart capture distance/lighting.
+- [x] **Lens Profile Archive Format** (`.vplens.json`, `core/lens/profile.py`):
+  - [x] Versioned JSON schema storing lens metadata, prime (4 anchor points) / zoom (8 anchor points + arbitrary intermediate focal lengths) sample matrices, and measured optical coefficients.
+  - [x] Zero-dependency EXIF metadata auto-reader (`core/lens/exif.py`) supporting JPEG, TIFF, and RAW (`.ARW`/`.DNG`), verified on Sony `ILCE-7RM3A` `.ARW`.
+  - [x] Initial **LENS LAB** tab (`ui_lens.py`) wired into `vapor_ui.py` for generating/exporting targets, building capture matrices, attaching shots with EXIF auto-fill, and saving/loading `.vplens.json` profiles.
 
 ### Phase 1B — Optical Characteristic Detection Engine
 - [ ] **Geometric Distortion** (`k1, k2, k3, p1, p2` Brown-Conrady model + focal/principal point):

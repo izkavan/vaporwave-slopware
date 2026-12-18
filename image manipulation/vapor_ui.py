@@ -22,6 +22,7 @@ except ImportError as e:
 import compositor
 from core.pipeline import transform_channel
 from ui_pixelshift import PixelShiftTab
+from ui_lens import LensLabTab
 
 # Vaporwave Stylesheet
 VAPOR_QSS = """
@@ -118,6 +119,31 @@ QTabBar::tab:selected {
     background-color: #2b1b4d;
     color: #ff00ff;
     border-bottom: 2px solid #00ffff;
+}
+QGroupBox {
+    border: 1px solid #ff00ff;
+    border-radius: 4px;
+    margin-top: 10px;
+    padding-top: 10px;
+    font-weight: bold;
+    color: #ff00ff;
+}
+QGroupBox::title {
+    subcontrol-origin: margin;
+    left: 8px;
+    padding: 0 4px;
+}
+QLineEdit, QTableWidget {
+    background-color: #0d0417;
+    border: 1px solid #ff00ff;
+    color: #00ffff;
+    gridline-color: #4a2b7d;
+}
+QHeaderView::section {
+    background-color: #2b1b4d;
+    color: #ff00ff;
+    border: 1px solid #4a2b7d;
+    padding: 4px;
 }
 """
 
@@ -448,12 +474,8 @@ class VaporUI(QMainWindow):
         self.pixelshift_tab = PixelShiftTab(InteractiveGraphicsView)
         self.tabs.addTab(self.pixelshift_tab, "PIXEL-SHIFT")
 
-        lens_placeholder = QWidget()
-        lens_layout = QVBoxLayout(lens_placeholder)
-        lens_lbl = QLabel("LENS LAB — Coming in Phase 1A-1D\n(Calibration Target, Distortion/CA Profiling, Emulation & Blender Export)")
-        lens_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lens_layout.addWidget(lens_lbl)
-        self.tabs.addTab(lens_placeholder, "LENS LAB")
+        self.lens_tab = LensLabTab(InteractiveGraphicsView)
+        self.tabs.addTab(self.lens_tab, "LENS LAB")
 
         if self.modes:
             self.mode_list.setCurrentRow(0)
