@@ -8,6 +8,7 @@ import numpy as np
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QImage, QPixmap
 from PyQt6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
     QDoubleSpinBox,
@@ -32,6 +33,7 @@ from PyQt6.QtWidgets import (
 )
 
 from core.lens import (
+    ISOLATE_MODES,
     SENSOR_PRESETS_MM,
     SHOOTING_GUIDE,
     TARGET_PRESETS,
@@ -39,6 +41,7 @@ from core.lens import (
     LensProfile,
     analyze_lens_sample,
     apply_lens_profile,
+    blend_lens_samples,
     export_blender_script,
     export_profile_csv,
     generate_calibration_target,
@@ -58,6 +61,7 @@ class LensLabTab(QWidget):
     def __init__(self, graphics_view_cls):
         super().__init__()
         self.profile: Optional[LensProfile] = None
+        self.profile_b: Optional[LensProfile] = None
         self.profiles_dir = Path(__file__).parent / "lens_profiles"
         self.target_rgb: Optional[np.ndarray] = None
         self.last_output_rgb: Optional[np.ndarray] = None
@@ -228,32 +232,65 @@ class LensLabTab(QWidget):
         self.focus_slider.setValue(100)
         aform.addRow("Focus (N->F):", self.focus_slider)
 
-        def _make_pct_slider(default_val: int, max_val: int = 300):
+        def _make_pct_slider(default_val: int, min_val: int = 0, max_val: int = 300):
             row_l = QHBoxLayout()
             sl = QSlider(Qt.Orientation.Horizontal)
-            sl.setRange(0, max_val)
+            sl.setRange(min_val, max_val)
             sl.setValue(default_val)
             lbl = QLabel(f"{default_val}%")
-            lbl.setFixedWidth(44)
+            lbl.setFixedWidth(48)
             sl.valueChanged.connect(lambda v, l=lbl: l.setText(f"{v}%"))
             row_l.addWidget(sl)
             row_l.addWidget(lbl)
             return sl, row_l
 
-        self.dist_slider, dist_row = _make_pct_slider(100, 300)
+        self.isolate_combo = _compact_combo(list(ISOLATE_MODES))
+        aform.addRow("Isolate/Solo:", self.isolate_combo)
+
+        diff_row = QHBoxLayout()
+        self.diff_chk = QCheckBox("Diff/Ghost")
+        self.diff_gain_spin = QDoubleSpinBox()
+        self.diff_gain_spin.setRange(1.0, 12.0)
+        self.diff_gain_spin.setSingleStep(0.5)
+        self.diff_gain_spin.setValue(4.0)
+        self.diff_gain_spin.setSuffix("x")
+        diff_row.addWidget(self.diff_chk)
+        diff_row.addWidget(self.diff_gain_spin)
+        aform.addRow("Optical Diff:", diff_row)
+
+        self.dist_slider, dist_row = _make_pct_slider(100, -300, 300)
         aform.addRow("Distortion:", dist_row)
 
-        self.ca_slider, ca_row = _make_pct_slider(100, 300)
+        self.ca_slider, ca_row = _make_pct_slider(100, -300, 300)
         aform.addRow("Chromatic Ab:", ca_row)
 
-        self.vig_slider, vig_row = _make_pct_slider(100, 300)
+        self.vig_slider, vig_row = _make_pct_slider(100, -300, 300)
         aform.addRow("Vignetting:", vig_row)
 
-        self.color_slider, col_row = _make_pct_slider(100, 200)
+        self.color_slider, col_row = _make_pct_slider(100, 0, 200)
         aform.addRow("Color Cast:", col_row)
 
-        self.soft_slider, soft_row = _make_pct_slider(0, 200)
+        self.soft_slider, soft_row = _make_pct_slider(0, 0, 200)
         aform.addRow("Corner Soft:", soft_row)
+
+        self.halation_slider, hal_row = _make_pct_slider(0, 0, 200)
+        aform.addRow("Halation:", hal_row)
+
+        self.swirl_slider, swirl_row = _make_pct_slider(0, -200, 200)
+        aform.addRow("Petzval Swirl:", swirl_row)
+
+        # Franken-Lens B morphing controls
+        franken_row = QHBoxLayout()
+        self.load_b_btn = QPushButton("LOAD LENS B")
+        self.load_b_btn.clicked.connect(self.load_profile_b)
+        franken_row.addWidget(self.load_b_btn)
+        self.clear_b_btn = QPushButton("CLEAR B")
+        self.clear_b_btn.clicked.connect(self.clear_profile_b)
+        franken_row.addWidget(self.clear_b_btn)
+        aform.addRow("Franken-Lens:", franken_row)
+
+        self.morph_slider, morph_row = _make_pct_slider(0, 0, 100)
+        aform.addRow("Morph A->B:", morph_row)
 
         run_row = QHBoxLayout()
         self.apply_btn = QPushButton("APPLY LENS")
@@ -551,6 +588,26 @@ class LensLabTab(QWidget):
         except Exception as exc:
             QMessageBox.critical(self, "Load Failed", str(exc))
 
+    def load_profile_b(self):
+        self.profiles_dir.mkdir(parents=True, exist_ok=True)
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Load Secondary Lens B (Franken-Lens)", str(self.profiles_dir), "Vaporwave Lens Profile (*.vplens.json *.json)"
+        )
+        if not path:
+            return
+        try:
+            self.profile_b = LensProfile.load(path)
+            if self.morph_slider.value() == 0:
+                self.morph_slider.setValue(50)
+            self.status_label.setText(f"Loaded Lens B: '{self.profile_b.metadata.name}' (Morph={self.morph_slider.value()}%)")
+        except Exception as exc:
+            QMessageBox.critical(self, "Load Failed", str(exc))
+
+    def clear_profile_b(self):
+        self.profile_b = None
+        self.morph_slider.setValue(0)
+        self.status_label.setText("Cleared Lens B (using primary profile only).")
+
     def run_apply_lens(self):
         if self.profile is None:
             QMessageBox.information(self, "No Profile", "Build/load and analyze a lens profile first.")
@@ -559,12 +616,24 @@ class LensLabTab(QWidget):
             QMessageBox.information(self, "No Target Image", "Click 'LOAD IMAGE TO PROCESS' first.")
             return
         try:
+            f_mm = self.eval_mm_spin.value()
+            f_stop = self.eval_f_spin.value()
+            f_blend = self.focus_slider.value() / 100.0
             sample = interpolate_lens_sample(
                 self.profile,
-                focal_mm=self.eval_mm_spin.value(),
-                aperture_fstop=self.eval_f_spin.value(),
-                focus_blend=self.focus_slider.value() / 100.0,
+                focal_mm=f_mm,
+                aperture_fstop=f_stop,
+                focus_blend=f_blend,
             )
+            if self.profile_b is not None and self.morph_slider.value() > 0:
+                sample_b = interpolate_lens_sample(
+                    self.profile_b,
+                    focal_mm=f_mm,
+                    aperture_fstop=f_stop,
+                    focus_blend=f_blend,
+                )
+                sample = blend_lens_samples(sample, sample_b, morph=self.morph_slider.value() / 100.0)
+
             mode = "emulate" if self.apply_mode_combo.currentText().startswith("Emulate") else "correct"
             out = apply_lens_profile(
                 self.target_rgb,
@@ -576,11 +645,18 @@ class LensLabTab(QWidget):
                 vignette_strength=self.vig_slider.value() / 100.0,
                 color_strength=self.color_slider.value() / 100.0,
                 softness_strength=self.soft_slider.value() / 100.0,
+                halation_strength=self.halation_slider.value() / 100.0,
+                swirl_strength=self.swirl_slider.value() / 100.0,
+                isolate=self.isolate_combo.currentText(),
+                difference_view=self.diff_chk.isChecked(),
+                difference_gain=self.diff_gain_spin.value(),
             )
             self.last_output_rgb = out
             self._display_rgb(out)
+            iso_tag = f", solo={self.isolate_combo.currentText()}" if self.isolate_combo.currentText() != "all" else ""
+            diff_tag = ", DIFF" if self.diff_chk.isChecked() else ""
             self.status_label.setText(
-                f"Applied '{self.profile.metadata.name}' ({mode}, {sample.focal_length_mm:g}mm f/{sample.aperture_fstop:g})"
+                f"Applied '{self.profile.metadata.name}' ({mode}{iso_tag}{diff_tag})"
             )
         except Exception as exc:
             QMessageBox.critical(self, "Apply Failed", str(exc))

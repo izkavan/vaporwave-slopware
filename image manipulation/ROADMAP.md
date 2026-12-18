@@ -72,16 +72,16 @@ Detect, archive, visualize, recreate, exaggerate, and export optical characteris
   - [x] Added `Lens Emulation` mode in the **COMPOSITOR** tab that dynamically loads saved `.vplens.json` profiles from `lens_profiles/` (with starter `demo_vintage_35mm.vplens.json`).
   - [x] Replaced fixed-width sidebars with draggable `QSplitter`s, disabled horizontal scrollbars on control panels, and split **LENS LAB** controls into 3 clean sub-tabs (`TARGET` | `PROFILE` | `EMULATE`).
 
-### Phase 1E — Artistic Lens Isolation & Creative Optics
-- [ ] **Isolate / Solo & Difference Map**:
-  - [ ] One-click solo toggles (`Distortion`, `CA`, `Vignette`, `Color`, `Softness`) in Lens Lab and `Lens Emulation` mode to isolate a single optical characteristic.
-  - [ ] **Optical Difference / Ghost View** (`|emulated - original| × gain`) to extract pure lens residual artifacts as glitch art.
-- [ ] **Bipolar Sliders (`-300%` to `+300%`)**:
-  - [ ] Upgrade Lens Lab emulation sliders to support negative inversion (barrel ↔ pincushion, flipped R/B CA, glowing anti-vignette).
-- [ ] **Franken-Lens Blending**:
-  - [ ] Load two `.vplens.json` profiles and mix-and-match characteristics (e.g., Geometry from Lens A + CA from Lens B) or morph smoothly with a `0%–100%` A/B slider.
-- [ ] **Vintage Halation / Veiling Glare & Petzval Swirl**:
-  - [ ] Highlight halation/bloom (uncoated-glass glow) and radial tangential Petzval/Helios swirl controls.
+### Phase 1E — Artistic Lens Isolation & Creative Optics *(Complete)*
+- [x] **Isolate / Solo & Difference Map**:
+  - [x] One-click solo selector (`all`, `distortion`, `ca`, `vignette`, `color`, `softness`, `halation`, `swirl`) in both **LENS LAB** and **Lens Emulation** compositor mode.
+  - [x] **Optical Difference / Ghost View** (`|emulated - original| × gain`) with adjustable gain (`1.0x`–`12.0x`) to extract pure lens residual artifacts as glitch art.
+- [x] **Bipolar Sliders (`-300%` to `+300%`)**:
+  - [x] Upgraded **LENS LAB** and **Lens Emulation** sliders to support negative inversion (barrel ↔ pincushion, flipped R/B CA, glowing anti-vignette).
+- [x] **Franken-Lens Blending** (`blend_lens_samples` in `core/lens/apply.py`):
+  - [x] Load two `.vplens.json` profiles (`profile` + `profile_b`) and morph smoothly (`0%`–`100%`) or cherry-pick subsystems; added contrasting `demo_tele_85mm_swirl.vplens.json` starter profile.
+- [x] **Vintage Halation / Veiling Glare & Petzval Swirl**:
+  - [x] Warm red-orange uncoated-glass highlight halation bloom + veiling glare (`0%`–`200%`) and radial-squared Petzval/Helios outer-frame bokeh swirl (`-200%`–`+200%`).
 
 ---
 
