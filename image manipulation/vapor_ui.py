@@ -8,7 +8,7 @@ try:
     from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, 
                                  QLabel, QListWidget, QFileDialog, QFormLayout, QComboBox,
                                  QSlider, QSpinBox, QDoubleSpinBox, QPushButton, QScrollArea, QCheckBox,
-                                 QGraphicsView, QGraphicsScene, QGraphicsPixmapItem, QTabWidget)
+                                 QGraphicsView, QGraphicsScene, QGraphicsPixmapItem, QTabWidget, QSplitter)
     from PyQt6.QtGui import QPixmap, QImage, QPainter, QColor, QFont
     from PyQt6.QtCore import Qt, pyqtSignal
 except ImportError as e:
@@ -325,7 +325,7 @@ class VaporUI(QMainWindow):
         
         plugins = compositor.load_plugins()
         self.modes = [
-            (p['name'], p['func'], p['req_channels'], p['params'])
+            (p['name'], p['func'], p['req_channels'], p['params'], p['module'])
             for p in plugins
         ]
 
@@ -418,7 +418,7 @@ class VaporUI(QMainWindow):
             self.mode_list.addItem(mode[0])
         self.mode_list.currentRowChanged.connect(self.on_mode_changed)
         left_layout.addWidget(self.mode_list)
-        left_panel.setFixedWidth(250)
+        left_panel.setMinimumWidth(180)
 
         # Center Panel (Images)
         center_panel = QWidget()
@@ -450,6 +450,7 @@ class VaporUI(QMainWindow):
         
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.options_container = QWidget()
         self.options_form = QVBoxLayout(self.options_container)
         scroll.setWidget(self.options_container)
@@ -463,11 +464,17 @@ class VaporUI(QMainWindow):
         self.export_btn.clicked.connect(self.export_image)
         self.right_layout.addWidget(self.export_btn)
         
-        right_panel.setFixedWidth(250)
+        right_panel.setMinimumWidth(240)
 
-        main_layout.addWidget(left_panel)
-        main_layout.addWidget(center_panel, stretch=1)
-        main_layout.addWidget(right_panel)
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.addWidget(left_panel)
+        splitter.addWidget(center_panel)
+        splitter.addWidget(right_panel)
+        splitter.setStretchFactor(0, 0)
+        splitter.setStretchFactor(1, 1)
+        splitter.setStretchFactor(2, 0)
+        splitter.setSizes([220, 700, 280])
+        main_layout.addWidget(splitter)
 
         self.tabs.addTab(compositor_tab, "COMPOSITOR")
 
@@ -581,6 +588,9 @@ class VaporUI(QMainWindow):
         
         if row < 0: return
         mode_data = self.modes[row]
+        module = mode_data[4] if len(mode_data) > 4 else None
+        if module is not None and hasattr(module, 'refresh_parameters'):
+            module.refresh_parameters()
         params = mode_data[3]
         
         if not params:
@@ -591,6 +601,8 @@ class VaporUI(QMainWindow):
                 name, ptype = p[0], p[1]
                 if ptype == 'combo':
                     cb = QComboBox()
+                    cb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+                    cb.setMinimumContentsLength(10)
                     cb.addItems(p[2])
                     cb.setObjectName(name)
                     cb.currentTextChanged.connect(lambda text: self.check_auto_process())

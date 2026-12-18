@@ -68,6 +68,20 @@ Detect, archive, visualize, recreate, exaggerate, and export optical characteris
 - [x] **Blender Exporter** (`core/lens/export_blender.py`):
   - [x] Export standalone Blender 3.x / 4.x Python scripts (`.py`) creating a matching physical Camera (focal length, sensor width, f-stop, Brown-Conrady `k1/k2/k3/p1/p2` custom properties) and a reusable Compositor Node Group (`Lens Distortion`, `Dispersion`, radial `Vignette`, and `Color Balance`).
   - [x] Export flat CSV parameter tables (`export_profile_csv`) for external tools & spreadsheets.
+- [x] **Standalone Compositor Mode (`modes/lens__emulation.py`) & UI Layout Polish**:
+  - [x] Added `Lens Emulation` mode in the **COMPOSITOR** tab that dynamically loads saved `.vplens.json` profiles from `lens_profiles/` (with starter `demo_vintage_35mm.vplens.json`).
+  - [x] Replaced fixed-width sidebars with draggable `QSplitter`s, disabled horizontal scrollbars on control panels, and split **LENS LAB** controls into 3 clean sub-tabs (`TARGET` | `PROFILE` | `EMULATE`).
+
+### Phase 1E — Artistic Lens Isolation & Creative Optics
+- [ ] **Isolate / Solo & Difference Map**:
+  - [ ] One-click solo toggles (`Distortion`, `CA`, `Vignette`, `Color`, `Softness`) in Lens Lab and `Lens Emulation` mode to isolate a single optical characteristic.
+  - [ ] **Optical Difference / Ghost View** (`|emulated - original| × gain`) to extract pure lens residual artifacts as glitch art.
+- [ ] **Bipolar Sliders (`-300%` to `+300%`)**:
+  - [ ] Upgrade Lens Lab emulation sliders to support negative inversion (barrel ↔ pincushion, flipped R/B CA, glowing anti-vignette).
+- [ ] **Franken-Lens Blending**:
+  - [ ] Load two `.vplens.json` profiles and mix-and-match characteristics (e.g., Geometry from Lens A + CA from Lens B) or morph smoothly with a `0%–100%` A/B slider.
+- [ ] **Vintage Halation / Veiling Glare & Petzval Swirl**:
+  - [ ] Highlight halation/bloom (uncoated-glass glow) and radial tangential Petzval/Helios swirl controls.
 
 ---
 

@@ -17,7 +17,9 @@ from PyQt6.QtWidgets import (
     QListWidget,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QSlider,
+    QSplitter,
     QVBoxLayout,
     QWidget,
 )
@@ -120,9 +122,12 @@ class PixelShiftTab(QWidget):
 
         layout = QHBoxLayout(self)
 
-        # Left control panel
+        # Left scrollable control panel (no horizontal scrollbar)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setMinimumWidth(300)
         controls = QWidget()
-        controls.setFixedWidth(340)
         ctrl_layout = QVBoxLayout(controls)
 
         ctrl_layout.addWidget(QLabel("SONY 4-SHOT PIXEL-SHIFT"))
@@ -189,6 +194,8 @@ class PixelShiftTab(QWidget):
         form.addRow(self.overlay_chk)
 
         self.depth_combo = QComboBox()
+        self.depth_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.depth_combo.setMinimumContentsLength(12)
         self.depth_combo.addItems(list(OUTPUT_PRESETS.keys()))
         self.depth_combo.setCurrentText("16-bit sRGB (PNG / TIFF)")
         form.addRow("Output Mode:", self.depth_combo)
@@ -206,13 +213,19 @@ class PixelShiftTab(QWidget):
         ctrl_layout.addWidget(self.export_btn)
 
         ctrl_layout.addStretch(1)
+        scroll.setWidget(controls)
 
         # Right preview canvas
         self.preview_view = graphics_view_cls()
         self.preview_view.set_text("LOAD 4 SONY .ARW FILES")
 
-        layout.addWidget(controls)
-        layout.addWidget(self.preview_view, stretch=1)
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.addWidget(scroll)
+        splitter.addWidget(self.preview_view)
+        splitter.setStretchFactor(0, 0)
+        splitter.setStretchFactor(1, 1)
+        splitter.setSizes([360, 840])
+        layout.addWidget(splitter)
 
     def _on_wb_mode_changed(self, text: str):
         is_manual = text == "manual"

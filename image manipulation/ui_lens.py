@@ -25,6 +25,7 @@ from PyQt6.QtWidgets import (
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QTextEdit,
     QVBoxLayout,
     QWidget,
@@ -63,27 +64,42 @@ class LensLabTab(QWidget):
 
         root_layout = QHBoxLayout(self)
 
-        # Left scrollable control panel
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFixedWidth(360)
-        ctrl_container = QWidget()
-        ctrl_layout = QVBoxLayout(ctrl_container)
+        def _compact_combo(items):
+            cb = QComboBox()
+            cb.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            cb.setMinimumContentsLength(10)
+            cb.addItems(items)
+            return cb
 
-        # --- Section 1: Calibration Target Generator ---
-        target_box = QGroupBox("1. CALIBRATION TARGET")
-        target_layout = QVBoxLayout(target_box)
+        def _wrap_scroll(widget):
+            sc = QScrollArea()
+            sc.setWidgetResizable(True)
+            sc.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            sc.setWidget(widget)
+            return sc
 
-        self.target_preset_combo = QComboBox()
-        self.target_preset_combo.addItems(list(TARGET_PRESETS.keys()))
+        # Left panel: 3 clean sub-tabs (TARGET | PROFILE | EMULATE) + persistent status label
+        left_panel = QWidget()
+        left_panel.setMinimumWidth(330)
+        left_vbox = QVBoxLayout(left_panel)
+        left_vbox.setContentsMargins(0, 0, 0, 0)
+
+        self.sub_tabs = QTabWidget()
+
+        # --- Sub-tab 1: Calibration Target Generator ---
+        target_tab = QWidget()
+        target_layout = QVBoxLayout(target_tab)
+        target_layout.addWidget(QLabel("TARGET PRESET"))
+
+        self.target_preset_combo = _compact_combo(list(TARGET_PRESETS.keys()))
         target_layout.addWidget(self.target_preset_combo)
 
         btn_row1 = QHBoxLayout()
-        self.preview_target_btn = QPushButton("PREVIEW TARGET")
+        self.preview_target_btn = QPushButton("PREVIEW")
         self.preview_target_btn.clicked.connect(self.preview_target)
         btn_row1.addWidget(self.preview_target_btn)
 
-        self.guide_btn = QPushButton("SHOOTING GUIDE")
+        self.guide_btn = QPushButton("GUIDE")
         self.guide_btn.clicked.connect(self.show_shooting_guide)
         btn_row1.addWidget(self.guide_btn)
         target_layout.addLayout(btn_row1)
@@ -97,23 +113,22 @@ class LensLabTab(QWidget):
         self.export_svg_btn.clicked.connect(self.export_target_svg)
         btn_row2.addWidget(self.export_svg_btn)
         target_layout.addLayout(btn_row2)
+        target_layout.addStretch(1)
 
-        ctrl_layout.addWidget(target_box)
+        self.sub_tabs.addTab(_wrap_scroll(target_tab), "TARGET")
 
-        # --- Section 2: Lens Profile Metadata ---
-        profile_box = QGroupBox("2. LENS PROFILE & MATRIX")
-        form = QFormLayout(profile_box)
+        # --- Sub-tab 2: Lens Profile & Capture Matrix ---
+        profile_tab = QWidget()
+        form = QFormLayout(profile_tab)
 
         self.name_edit = QLineEdit("Sony FE 50mm f/1.8")
         form.addRow("Lens Name:", self.name_edit)
 
-        self.type_combo = QComboBox()
-        self.type_combo.addItems(["prime", "zoom"])
+        self.type_combo = _compact_combo(["prime", "zoom"])
         self.type_combo.currentTextChanged.connect(self._on_type_changed)
         form.addRow("Lens Type:", self.type_combo)
 
-        self.sensor_combo = QComboBox()
-        self.sensor_combo.addItems(list(SENSOR_PRESETS_MM.keys()))
+        self.sensor_combo = _compact_combo(list(SENSOR_PRESETS_MM.keys()))
         form.addRow("Sensor:", self.sensor_combo)
 
         self.min_mm_spin = QDoubleSpinBox()
@@ -153,11 +168,11 @@ class LensLabTab(QWidget):
         form.addRow(self.build_matrix_btn)
 
         attach_row = QHBoxLayout()
-        self.attach_chart_btn = QPushButton("ATTACH CHART")
+        self.attach_chart_btn = QPushButton("CHART IMG")
         self.attach_chart_btn.clicked.connect(self.attach_chart_image)
         attach_row.addWidget(self.attach_chart_btn)
 
-        self.attach_flat_btn = QPushButton("ATTACH FLAT-FIELD")
+        self.attach_flat_btn = QPushButton("FLAT-FIELD")
         self.attach_flat_btn.clicked.connect(self.attach_flat_field)
         attach_row.addWidget(self.attach_flat_btn)
         form.addRow(attach_row)
@@ -173,7 +188,7 @@ class LensLabTab(QWidget):
         form.addRow(analyze_row)
 
         io_row = QHBoxLayout()
-        self.save_profile_btn = QPushButton("SAVE .vplens.json")
+        self.save_profile_btn = QPushButton("SAVE PROFILE")
         self.save_profile_btn.clicked.connect(self.save_profile)
         io_row.addWidget(self.save_profile_btn)
 
@@ -182,18 +197,17 @@ class LensLabTab(QWidget):
         io_row.addWidget(self.load_profile_btn)
         form.addRow(io_row)
 
-        ctrl_layout.addWidget(profile_box)
+        self.sub_tabs.addTab(_wrap_scroll(profile_tab), "PROFILE")
 
-        # --- Section 3: Emulate / Correct & Blender Export ---
-        apply_box = QGroupBox("3. EMULATE / CORRECT & EXPORT")
-        aform = QFormLayout(apply_box)
+        # --- Sub-tab 3: Emulate / Correct & Blender Export ---
+        apply_tab = QWidget()
+        aform = QFormLayout(apply_tab)
 
         self.load_target_img_btn = QPushButton("LOAD IMAGE TO PROCESS")
         self.load_target_img_btn.clicked.connect(self.load_target_image)
         aform.addRow(self.load_target_img_btn)
 
-        self.apply_mode_combo = QComboBox()
-        self.apply_mode_combo.addItems(["Emulate (Apply Lens)", "Correct (Remove Lens)"])
+        self.apply_mode_combo = _compact_combo(["Emulate (Apply Lens)", "Correct (Remove Lens)"])
         aform.addRow("Mode:", self.apply_mode_combo)
 
         self.eval_mm_spin = QDoubleSpinBox()
@@ -252,7 +266,7 @@ class LensLabTab(QWidget):
         aform.addRow(run_row)
 
         ext_row = QHBoxLayout()
-        self.export_blender_btn = QPushButton("EXPORT BLENDER (.py)")
+        self.export_blender_btn = QPushButton("BLENDER .py")
         self.export_blender_btn.clicked.connect(self.export_to_blender)
         ext_row.addWidget(self.export_blender_btn)
 
@@ -261,17 +275,16 @@ class LensLabTab(QWidget):
         ext_row.addWidget(self.export_csv_btn)
         aform.addRow(ext_row)
 
-        ctrl_layout.addWidget(apply_box)
+        self.sub_tabs.addTab(_wrap_scroll(apply_tab), "EMULATE")
+
+        left_vbox.addWidget(self.sub_tabs, stretch=1)
 
         self.status_label = QLabel("Generate a calibration target or build a lens capture matrix.")
         self.status_label.setWordWrap(True)
-        ctrl_layout.addWidget(self.status_label)
-        ctrl_layout.addStretch(1)
-
-        scroll.setWidget(ctrl_container)
+        left_vbox.addWidget(self.status_label)
 
         # Right panel: Capture Matrix table + Preview Canvas
-        splitter = QSplitter(Qt.Orientation.Vertical)
+        right_splitter = QSplitter(Qt.Orientation.Vertical)
 
         self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels(
@@ -280,15 +293,20 @@ class LensLabTab(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
-        splitter.addWidget(self.table)
+        right_splitter.addWidget(self.table)
 
         self.preview_view = graphics_view_cls()
-        self.preview_view.set_text("LENS LAB — CLICK 'PREVIEW TARGET'")
-        splitter.addWidget(self.preview_view)
-        splitter.setSizes([240, 500])
+        self.preview_view.set_text("LENS LAB — CLICK 'PREVIEW' ON TARGET TAB")
+        right_splitter.addWidget(self.preview_view)
+        right_splitter.setSizes([240, 500])
 
-        root_layout.addWidget(scroll)
-        root_layout.addWidget(splitter, stretch=1)
+        h_splitter = QSplitter(Qt.Orientation.Horizontal)
+        h_splitter.addWidget(left_panel)
+        h_splitter.addWidget(right_splitter)
+        h_splitter.setStretchFactor(0, 0)
+        h_splitter.setStretchFactor(1, 1)
+        h_splitter.setSizes([380, 820])
+        root_layout.addWidget(h_splitter)
 
     def _on_type_changed(self, lens_type: str):
         is_zoom = lens_type == "zoom"
