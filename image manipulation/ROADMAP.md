@@ -1,0 +1,143 @@
+# Vaporwave Image Generator — Feature Roadmap & Checklist
+
+This document tracks the phased design and implementation of three major additions to the Vaporwave Image Processing Suite:
+
+1. **Lens Characterization, Archiving & Emulation System**
+2. **Sony Multi-Image Pixel-Shift Combiner**
+3. **Local-First Web Application (Desktop & Mobile Control)**
+
+> **Current Baseline:** PyQt6 desktop UI ([vapor_ui.py](vapor_ui.py)) + dynamic plugin loader ([compositor.py](compositor.py)) + 20+ OpenCV/NumPy processing plugins in `modes/`.
+
+---
+
+## Cross-Cutting Foundation (Phase 0 — Complete)
+
+Before adding large subsystems, light decoupling ensures all new features work across **PyQt6 Desktop**, **CLI**, and the future **Web App** without duplicating logic.
+
+- [x] Create a `core/` package to hold headless processing engines (separate from PyQt6 widgets):
+  - `core/lens/` — calibration target generator, analyzer, profile I/O, applicator, Blender exporter
+  - `core/pixelshift/` — RAW loader, Bayer/shift alignment, combiner, motion masking, exporter
+  - `core/pipeline.py` — headless runner for `modes/` plugins + channel transforms
+- [x] Add a `requirements.txt` to track dependencies (`numpy`, `opencv-python-headless`, `PyQt6`, `rawpy`).
+- [x] Update `vapor_ui.py` to support **multi-tool navigation** (top-level tabs: *COMPOSITOR*, *PIXEL-SHIFT*, *LENS LAB*) so new workflows don't clutter the 3-channel RGB UI.
+
+---
+
+## Initiative 1: Lens Characterization, Archiving & Emulation System
+
+Detect, archive, visualize, recreate, exaggerate, and export optical characteristics of both **prime** and **zoom** lenses.
+
+### Phase 1A — Calibration Target & Profile Schema
+- [ ] **Calibration Target Generator** (`core/lens/target_gen.py`):
+  - [ ] Generate printable/displayable high-res calibration charts (PNG + PDF/SVG):
+    - ChArUco / Checkerboard grid for sub-pixel geometric distortion & camera intrinsics.
+    - High-contrast radial/edge features for lateral chromatic aberration (CA) & center-to-corner sharpness falloff.
+    - Standardized color patch strip (sRGB reference patches + neutral gray ramp) for color cast & contrast profiling.
+  - [ ] Include an in-app "Shooting Guide" explaining flat-field (vignette) and chart capture distance/lighting.
+- [ ] **Lens Profile Archive Format** (`.vplens.json`):
+  - [ ] Define versioned JSON schema storing:
+    - Lens metadata: name, mount, type (`prime` | `zoom`), sensor dimensions / crop factor, focal length range (`min_mm`, `max_mm`), aperture range (`min_f`, `max_f`).
+    - Sample matrix keyed by `(focal_length_mm, aperture_fstop, focus_tier)`:
+      - **Prime lenses:** 4 core anchor points — `(wide_open, near)`, `(wide_open, far)`, `(stopped_down, near)`, `(stopped_down, far)`.
+      - **Zoom lenses:** Anchor sets at `min_mm` and `max_mm` (8 core points), plus support for arbitrary intermediate focal lengths & apertures.
+    - Measured optical coefficients per sample (distortion, CA, vignetting, color matrix, sharpness falloff).
+  - [ ] EXIF metadata auto-reader (optional `exifread`/`Pillow`) to auto-populate focal length, aperture, and camera body from uploaded calibration shots.
+
+### Phase 1B — Optical Characteristic Detection Engine
+- [ ] **Geometric Distortion** (`k1, k2, k3, p1, p2` Brown-Conrady model + focal/principal point):
+  - [ ] Detect ChArUco / checkerboard corners via OpenCV (`cv2.findChessboardCornersSB` / `cv2.aruco`).
+  - [ ] Solve radial (barrel / pincushion / mustache) and tangential distortion per sample point.
+- [ ] **Lateral Chromatic Aberration (CA)**:
+  - [ ] Measure sub-pixel corner/edge offsets independently across R, G, and B channels.
+  - [ ] Fit per-channel radial scaling / distortion deltas relative to Green.
+- [ ] **Vignetting (Light Falloff)**:
+  - [ ] Fit radial luminance falloff curve ($1 + v_1 r^2 + v_2 r^4 + v_3 r^6$) from flat-field or white-background regions of the chart.
+- [ ] **Color Cast & Contrast**:
+  - [ ] Detect reference color patches and fit a 3×3 color correction/character matrix + black/white point offset.
+- [ ] **Sharpness / Edge Falloff & Focus Breathing** *(stretch / refinement)*:
+  - [ ] Estimate center vs. midframe vs. corner acutance (MTF proxy) for wide-open vs. stopped-down comparison.
+  - [ ] Compare effective FOV between near and far focus shots to quantify focus breathing.
+
+### Phase 1C — Interpolation, Emulation & Exaggeration
+- [ ] **Parameter Interpolation Engine**:
+  - [ ] Interpolate optical parameters smoothly for any arbitrary `(focal_length, aperture, focus_distance)` between archived anchor points.
+- [ ] **Lens Applicator Engine** (`core/lens/apply.py`):
+  - [ ] **Undistort / Correct mode:** Remove a lens's distortion, CA, and vignetting from a photo.
+  - [ ] **Recreate / Emulate mode:** Apply an archived lens's optical fingerprint onto *any* target image.
+  - [ ] **Creative Exaggeration controls:** Independent multipliers (e.g., `0%` to `300%` or negative inversion) for distortion, chromatic aberration, vignetting, color cast, and corner softness.
+- [ ] **Vaporwave UI Integration**:
+  - [ ] *Lens Lab* tab for guided image-set ingestion, running analysis, inspecting visual diagnostic overlays (distortion grid, CA vectors, vignette curve), and saving/loading profiles in a local `lens_profiles/` library.
+  - [ ] *Lens Emulation* mode/panel to apply archived profiles with live sliders.
+
+### Phase 1D — External Export (Blender & Beyond)
+- [ ] **Blender Exporter** (`core/lens/export_blender.py`):
+  - [ ] Export a standalone Blender Python script (`.py`) that configures:
+    - A Blender Camera matching focal length and sensor width.
+    - A Blender Compositor Node Group reproducing geometric distortion (Polynomial `k1, k2, k3` / `Lens Distortion` node), lateral CA (channel dispersion), radial vignette mask, and color cast.
+  - [ ] Export raw JSON/CSV parameter tables for external tools (e.g., Lensfun XML compatibility as an optional future format).
+
+---
+
+## Initiative 2: Sony Multi-Image Pixel-Shift Combiner
+
+Cross-platform (Linux/macOS/Windows) reconstruction of Sony Pixel-Shift Multi-Shooting image sets into clean, high-bit-depth PNG/TIFF exports—no Windows-only Sony Imaging Edge required.
+
+### Phase 2A — Core 4-Shot RAW Pixel-Shift Engine *(Complete)*
+- [x] Add `rawpy` (LibRaw Python bindings) to the virtual environment for reading Sony `.ARW` raw Bayer sensor data.
+- [x] **Input & Sequence Detection** (`core/pixelshift/loader.py`):
+  - [x] Load 4 `.ARW` files (extract raw Bayer CFA mosaic, black levels, white balance multipliers, color matrix, and Bayer pattern e.g. RGGB).
+  - [x] Auto-detect and verify the 1-pixel sensor shift order across the 4 frames using phase-invariant 2×2 box-filter MAE (verified on `_DSC8156.ARW`–`_DSC8159.ARW`: `[(0, 0), (-1, 0), (-1, 1), (0, 1)]`).
+- [x] **True-Color 4-Shot Reconstruction** (`core/pixelshift/combine.py`):
+  - [x] Combine the 4 shifted Bayer frames so every pixel site receives direct, un-interpolated R, G1, G2, and B measurements (eliminating Bayer demosaicing artifacts, color moiré, and false color).
+  - [x] Apply black-level subtraction, camera/daylight/auto white balance, camera-to-sRGB color matrix, exposure/auto-brightness, sRGB gamma, and orientation flip.
+- [x] **Export Pipeline & Basic UI**:
+  - [x] Export as **16-bit PNG**, **8-bit PNG**, or **16-bit TIFF**.
+  - [x] CLI runner (`python -m core.pixelshift ...`) verified end-to-end (~4.7s for 18MP 16-bit PNG).
+  - [x] Basic `PIXEL-SHIFT` tab in `vapor_ui.py` (`ui_pixelshift.py`) with 4-file picker, background worker thread, WB/EV/bit-depth controls, pan/zoom preview, and PNG/TIFF export.
+
+### Phase 2B — Motion Compensation & Quality Controls
+- [ ] **Motion / Artifact Masking**:
+  - [ ] Detect inter-frame movement (leaves, water, people) by comparing green channels or luminance across the 4 shifted frames.
+  - [ ] Blend in standard single-frame demosaiced pixels in motion-masked areas to eliminate cross-hatch/grid artifacts.
+- [ ] **Manual & Auto Controls**:
+  - [ ] Exposure / brightness trim, white balance preset (Camera / Auto / Manual), motion-mask sensitivity slider.
+  - [ ] Optional support for non-RAW 4-image sets (PNG/TIFF/JPEG) using sub-pixel phase correlation + super-resolution stacking as a fallback.
+
+### Phase 2C — UI Integration & 16-Shot Support *(Stretch)*
+- [ ] Add **Pixel-Shift** tab to `vapor_ui.py` with 4-slot file picker (or multi-select drag-and-drop), 1:1 loupe zoom preview (comparing single-frame demosaic vs. pixel-shift result), motion-mask overlay preview, and PNG/TIFF export button.
+- [ ] **16-Shot Super-Resolution (2×2 Mega-Image)** *(Phase 2C stretch)*:
+  - [ ] Combine 16 `.ARW` frames (4 full-pixel shifts × 4 half-pixel shifts) into a 4× pixel-count mega-image (e.g., 61MP → 240MP) with memory-efficient tiled processing.
+
+---
+
+## Initiative 3: Static Client-Side Web App (WASM / WebGL / Pyodide)
+
+Run the Vaporwave Image Generator from any web browser (desktop or phone) as a **pure static website** with **zero server-side processing**—all computation executes locally on the user's device via WebAssembly (WASM) and WebGL/WebGPU.
+
+> **Chosen Direction:** Static Client-Side Web App (Option B).
+> - **Pyodide (Python-in-WASM)** actually *does* allow running real Python + NumPy + OpenCV directly inside a web browser on both desktop and phones, reusing `modes/*.py` with minimal changes!
+> - **WebGL / WebGPU shaders** can accelerate real-time preview sliders and distortion/CA effects on mobile GPUs.
+> - **Mobile RAM guardrail:** Heavy 4× RAW pixel-shift sets can exceed mobile browser tab memory limits, so the web app will stream/tile where possible and warn cleanly on oversized RAW inputs.
+
+### Phase 3A — Static Web Shell & Mobile-First Vaporwave UI
+- [ ] Create `web/` static app (HTML/CSS/JS, hostable on GitHub Pages / Netlify / any static host) with Vaporwave styling (`#1a0b2e`, `#00ffff`, `#ff00ff`).
+- [ ] Responsive layout: 3-column desktop view + mobile bottom-bar layout (*Modes*, *Inputs*, *Params*, *Tools*) with pinch-to-zoom canvas and phone photo-library picker.
+- [ ] Add Progressive Web App (PWA) manifest + service worker so it works offline and can be added to a phone's Home Screen.
+
+### Phase 3B — Client-Side WASM / Pyodide Processing Engine (Web Worker)
+- [ ] Run **Pyodide** (Python + NumPy + OpenCV compiled to WebAssembly) inside a dedicated **Web Worker** so the browser UI never freezes.
+- [ ] Load the existing `modes/*.py` plugins directly in the browser worker (single source of truth between desktop Python and web!).
+- [ ] Support fast downscaled previews while dragging sliders on mobile, and full-resolution local PNG export on click.
+
+### Phase 3C — WebGL Acceleration & Browser RAW/Lens Support *(Stretch)*
+- [ ] Port real-time lens distortion / CA / vignette preview to WebGL2 fragment shaders for instant 60fps mobile scrubbing.
+- [ ] Evaluate LibRaw-WASM (`libraw-wasm` / Emscripten build) for client-side `.ARW` decoding in the browser with tiled memory management.
+
+---
+
+## Suggested Execution Order
+
+1. **Phase 0 (Light Foundation):** Set up `core/` structure and `requirements.txt` (quick, keeps codebase clean).
+2. **Initiative 2 — Phase 2A (Sony 4-Shot Pixel-Shift):** Most self-contained end-to-end win; immediately useful on Linux if you have sample `.ARW` sets to test with.
+3. **Initiative 1 — Phases 1A & 1B (Calibration Chart + Distortion/CA Detection):** Generate the target so you can start capturing real lens test shots while we build the analyzer & Blender exporter.
+4. **Initiative 3 — Phases 3A & 3B (Local Companion Web App):** Expose everything (Compositor + Pixel-Shift + Lens Lab) to your phone and desktop browser over LAN, then optionally add Phase 3C (pure browser WASM).

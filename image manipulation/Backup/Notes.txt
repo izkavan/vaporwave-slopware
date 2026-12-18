@@ -1,0 +1,10 @@
+# Assuming you are using a virtual environment with opencv installed
+source venv/bin/activate
+python compositor.py path/to/red.jpg path/to/green.jpg path/to/blue.jpg --output my_result
+
+
+python compositor.py ./Photos-1-001/R.jpg ./Photos-1-001/G.jpg ./Photos-1-001/B.jpg --output result2
+(venv) [izkavan@Cor MessingAround]$ python compositor.py ./Photos-1-001/A.jpg --output result --strict-channels
+
+
+./venv/bin/python compositor.py ./FalseColor/R.jpg ./FalseColor/G.jpg ./FalseColor/B.jpg --output result

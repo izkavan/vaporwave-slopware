@@ -1,0 +1,3 @@
+cd "/home/izkavan/Dev/MessingAround/video_to_image/"
+source venv/bin/activate
+python video_processor.py /path/to/your/tripod_video.mp4 --output high_res_result

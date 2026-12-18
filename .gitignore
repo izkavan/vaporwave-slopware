@@ -1,0 +1,69 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+venv/
+.venv/
+env/
+
+# Source & generated images
+*.png
+*.PNG
+*.jpg
+*.JPG
+*.jpeg
+*.JPEG
+*.webp
+*.WEBP
+*.tif
+*.tiff
+*.TIF
+*.TIFF
+*.bmp
+*.BMP
+*.gif
+*.GIF
+*.heic
+*.HEIC
+*.raw
+*.RAW
+*.dng
+*.DNG
+*.cr2
+*.CR2
+*.nef
+*.NEF
+*.arw
+*.ARW
+
+# Videos
+*.mp4
+*.MP4
+*.mov
+*.MOV
+*.mkv
+*.MKV
+*.avi
+*.AVI
+*.webm
+*.WEBM
+
+# Local photo & output folders
+image manipulation/Charmera/
+image manipulation/FalseColor/
+image manipulation/Outside/
+image manipulation/Photos-1-001/
+image manipulation/ope/
+image manipulation/ope2/
+image manipulation/testImages/
+image manipulation/UnrelatedImages/
+
+# Editor / OS files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo

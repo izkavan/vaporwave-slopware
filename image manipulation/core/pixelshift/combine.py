@@ -1,0 +1,182 @@
+"""True-color 4-shot Sony pixel-shift reconstruction and color pipeline."""
+
+from pathlib import Path
+from typing import Literal, Optional, Tuple
+
+import cv2
+import numpy as np
+
+from .loader import RawFrameSet
+
+# Standard IEC 61966-2-1 XYZ (D65) -> Linear sRGB matrix
+XYZ_TO_SRGB = np.array(
+    [
+        [3.2404542, -1.5371385, -0.4985314],
+        [-0.9692660, 1.8760108, 0.0415560],
+        [0.0556434, -0.2040259, 1.0572252],
+    ],
+    dtype=np.float32,
+)
+
+
+def _compute_cam_to_srgb_matrix(rgb_xyz_matrix: np.ndarray) -> np.ndarray:
+    """Convert LibRaw's XYZ->CamRGB matrix into a row-normalized CamRGB->Linear sRGB matrix."""
+    if np.allclose(rgb_xyz_matrix, 0):
+        return np.eye(3, dtype=np.float32)
+
+    cam_to_xyz = np.linalg.inv(rgb_xyz_matrix.astype(np.float64))
+    cam_to_srgb = XYZ_TO_SRGB.astype(np.float64) @ cam_to_xyz
+    # Row-normalize so white-balanced neutral [1, 1, 1] maps to [1, 1, 1]
+    row_sums = cam_to_srgb.sum(axis=1, keepdims=True)
+    row_sums = np.where(np.abs(row_sums) < 1e-6, 1.0, row_sums)
+    cam_to_srgb /= row_sums
+    return cam_to_srgb.astype(np.float32)
+
+
+def _srgb_gamma(linear: np.ndarray) -> np.ndarray:
+    """Apply exact IEC 61966-2-1 sRGB opto-electronic transfer function."""
+    clipped = np.clip(linear, 0.0, 1.0)
+    return np.where(
+        clipped <= 0.0031308,
+        12.92 * clipped,
+        1.055 * np.power(clipped, 1.0 / 2.4) - 0.055,
+    )
+
+
+def _apply_flip(img: np.ndarray, flip: int) -> np.ndarray:
+    """Apply LibRaw orientation flip code (0=none, 3=180, 5=90 CCW, 6=90 CW)."""
+    if flip == 3:
+        return np.rot90(img, 2)
+    if flip == 5:
+        return np.rot90(img, 1)
+    if flip == 6:
+        return np.rot90(img, 3)
+    return img
+
+
+def _resolve_wb_multipliers(
+    frame_set: RawFrameSet,
+    wb_mode: Literal["camera", "daylight", "auto"],
+    linear_cam_rgb: np.ndarray,
+) -> np.ndarray:
+    if wb_mode == "camera" and frame_set.camera_wb[1] > 0:
+        wb = frame_set.camera_wb[:3].astype(np.float32)
+        return wb / wb[1]
+    if wb_mode == "daylight" and frame_set.daylight_wb[1] > 0:
+        wb = frame_set.daylight_wb[:3].astype(np.float32)
+        return wb / wb[1]
+
+    # Simple gray-world auto WB on midtones
+    means = np.mean(linear_cam_rgb.reshape(-1, 3), axis=0)
+    means = np.maximum(means, 1e-6)
+    return (means[1] / means).astype(np.float32)
+
+
+def combine_4shot(
+    frame_set: RawFrameSet,
+    wb_mode: Literal["camera", "daylight", "auto"] = "camera",
+    exposure_ev: float = 0.0,
+    auto_bright: bool = True,
+    auto_bright_thr: float = 0.01,
+    bit_depth: Literal[8, 16] = 16,
+) -> np.ndarray:
+    """
+    Combine 4 shifted Bayer RAW frames into a full-color sRGB image with zero demosaicing.
+
+    Returns an RGB numpy array (`uint16` for bit_depth=16, `uint8` for bit_depth=8).
+    """
+    h, w = frame_set.frames[0].shape
+    shifts = frame_set.shifts
+    pattern = frame_set.raw_pattern
+
+    # Determine valid overlap region across all 4 shifts
+    min_dy = min(dy for dy, _ in shifts)
+    max_dy = max(dy for dy, _ in shifts)
+    min_dx = min(dx for _, dx in shifts)
+    max_dx = max(dx for _, dx in shifts)
+
+    y_start = max(0, -min_dy)
+    y_end = h - max(0, max_dy)
+    x_start = max(0, -min_dx)
+    x_end = w - max(0, max_dx)
+
+    out_h = y_end - y_start
+    out_w = x_end - x_start
+
+    # Accumulate the 4 Bayer channels (0=R, 1=G1, 2=B, 3=G2 in RGBG) directly
+    channels = np.empty((4, out_h, out_w), dtype=np.float32)
+
+    bl = frame_set.black_levels
+    wl = frame_set.white_levels
+    scale = np.maximum(wl - bl, 1.0)
+
+    # Vectorized phase assignment: for each frame, split the output grid into its 4 (2x2) parities
+    for frame, (dy, dx) in zip(frame_set.frames, shifts):
+        view = frame[y_start + dy : y_end + dy, x_start + dx : x_end + dx]
+        for py in (0, 1):
+            for px in (0, 1):
+                src_y_parity = (y_start + dy + py) % 2
+                src_x_parity = (x_start + dx + px) % 2
+                color_idx = int(pattern[src_y_parity, src_x_parity])
+                raw_slice = view[py::2, px::2].astype(np.float32)
+                channels[color_idx, py::2, px::2] = (raw_slice - bl[color_idx]) / scale[color_idx]
+
+    # Map color_desc indices (typically b'RGBG': 0=R, 1=G1, 2=B, 3=G2) into 3-channel CamRGB
+    desc = frame_set.color_desc.upper()
+    if desc == "RGBG":
+        r = channels[0]
+        g = 0.5 * (channels[1] + channels[3])
+        b = channels[2]
+    else:
+        r_idx = [i for i, ch in enumerate(desc) if ch == "R"]
+        g_idx = [i for i, ch in enumerate(desc) if ch == "G"]
+        b_idx = [i for i, ch in enumerate(desc) if ch == "B"]
+        r = np.mean(channels[r_idx], axis=0)
+        g = np.mean(channels[g_idx], axis=0)
+        b = np.mean(channels[b_idx], axis=0)
+
+    cam_rgb = np.stack([r, g, b], axis=-1)
+    np.maximum(cam_rgb, 0.0, out=cam_rgb)
+
+    # Apply white balance
+    wb = _resolve_wb_multipliers(frame_set, wb_mode, cam_rgb)
+    cam_rgb *= wb[None, None, :]
+
+    # Convert Camera RGB -> Linear sRGB
+    cam_to_srgb = _compute_cam_to_srgb_matrix(frame_set.rgb_xyz_matrix)
+    linear_srgb = np.tensordot(cam_rgb, cam_to_srgb.T, axes=1)
+    np.maximum(linear_srgb, 0.0, out=linear_srgb)
+
+    # Optional LibRaw-style auto-brightness (maps (1 - thr) percentile luminance near 1.0)
+    gain = float(2.0 ** exposure_ev)
+    if auto_bright:
+        # Subsample for fast percentile calculation
+        lum = (
+            0.2126 * linear_srgb[::4, ::4, 0]
+            + 0.7152 * linear_srgb[::4, ::4, 1]
+            + 0.0722 * linear_srgb[::4, ::4, 2]
+        )
+        white_pt = float(np.percentile(lum, 100.0 * (1.0 - auto_bright_thr)))
+        if white_pt > 1e-5:
+            gain *= 0.95 / white_pt
+
+    linear_srgb *= gain
+
+    # Apply sRGB gamma & camera orientation
+    srgb = _srgb_gamma(linear_srgb)
+    srgb = _apply_flip(srgb, frame_set.flip)
+
+    if bit_depth == 16:
+        return np.clip(np.round(srgb * 65535.0), 0, 65535).astype(np.uint16)
+    return np.clip(np.round(srgb * 255.0), 0, 255).astype(np.uint8)
+
+
+def save_pixelshift_image(rgb_img: np.ndarray, output_path: str | Path) -> Path:
+    """Save an RGB uint8 or uint16 image to PNG or TIFF via OpenCV."""
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    bgr = cv2.cvtColor(rgb_img, cv2.COLOR_RGB2BGR)
+    ok = cv2.imwrite(str(out), bgr)
+    if not ok:
+        raise IOError(f"Failed to write output image to {out}")
+    return out
