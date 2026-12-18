@@ -23,6 +23,7 @@ import compositor
 from core.pipeline import transform_channel
 from ui_pixelshift import PixelShiftTab
 from ui_lens import LensLabTab
+from ui_patchbay import PatchbayTab
 
 # Vaporwave Stylesheet
 VAPOR_QSS = """
@@ -478,14 +479,23 @@ class VaporUI(QMainWindow):
 
         self.tabs.addTab(compositor_tab, "COMPOSITOR")
 
+        self.patchbay_tab = PatchbayTab(get_compositor_images=lambda: self.images)
+        self.tabs.addTab(self.patchbay_tab, "PATCHBAY")
+
         self.pixelshift_tab = PixelShiftTab(InteractiveGraphicsView)
         self.tabs.addTab(self.pixelshift_tab, "PIXEL-SHIFT")
 
         self.lens_tab = LensLabTab(InteractiveGraphicsView)
         self.tabs.addTab(self.lens_tab, "LENS LAB")
 
+        self.tabs.currentChanged.connect(self._on_tab_changed)
+
         if self.modes:
             self.mode_list.setCurrentRow(0)
+
+    def _on_tab_changed(self, index):
+        if self.tabs.widget(index) is self.patchbay_tab:
+            self.patchbay_tab.schedule_evaluation(delay_ms=10)
 
     def load_image(self, channel):
         path, _ = QFileDialog.getOpenFileName(self, f"Select Image for {channel}", "", "Images (*.png *.jpg *.jpeg *.bmp)")
