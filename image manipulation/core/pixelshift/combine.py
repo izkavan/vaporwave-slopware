@@ -1,7 +1,7 @@
 """True-color 4-shot Sony pixel-shift reconstruction and color pipeline."""
 
 from pathlib import Path
-from typing import Literal, Optional, Tuple
+from typing import Literal
 
 import cv2
 import numpy as np
@@ -33,7 +33,7 @@ def _compute_cam_to_srgb_matrix(rgb_xyz_matrix: np.ndarray) -> np.ndarray:
     return cam_to_srgb.astype(np.float32)
 
 
-def _srgb_gamma(linear: np.ndarray) -> np.ndarray:
+def srgb_gamma(linear: np.ndarray) -> np.ndarray:
     """Apply exact IEC 61966-2-1 sRGB opto-electronic transfer function."""
     clipped = np.clip(linear, 0.0, 1.0)
     return np.where(
@@ -41,6 +41,19 @@ def _srgb_gamma(linear: np.ndarray) -> np.ndarray:
         12.92 * clipped,
         1.055 * np.power(clipped, 1.0 / 2.4) - 0.055,
     )
+
+
+def to_preview_rgb8(rgb_img: np.ndarray, is_linear: bool = False) -> np.ndarray:
+    """Convert uint8, uint16, or float32 RGB image into a display-ready sRGB uint8 array."""
+    if rgb_img.dtype == np.float32:
+        disp = srgb_gamma(rgb_img) if is_linear else np.clip(rgb_img, 0.0, 1.0)
+        return np.ascontiguousarray(np.clip(np.round(disp * 255.0), 0, 255).astype(np.uint8))
+    if rgb_img.dtype == np.uint16:
+        if is_linear:
+            disp = srgb_gamma(rgb_img.astype(np.float32) / 65535.0)
+            return np.ascontiguousarray(np.clip(np.round(disp * 255.0), 0, 255).astype(np.uint8))
+        return np.ascontiguousarray((rgb_img >> 8).astype(np.uint8))
+    return np.ascontiguousarray(rgb_img)
 
 
 def _apply_flip(img: np.ndarray, flip: int) -> np.ndarray:
@@ -78,12 +91,16 @@ def combine_4shot(
     exposure_ev: float = 0.0,
     auto_bright: bool = True,
     auto_bright_thr: float = 0.01,
-    bit_depth: Literal[8, 16] = 16,
+    bit_depth: Literal[8, 16, 32] = 16,
+    linear: bool = False,
 ) -> np.ndarray:
     """
-    Combine 4 shifted Bayer RAW frames into a full-color sRGB image with zero demosaicing.
+    Combine 4 shifted Bayer RAW frames into a full-color RGB image with zero demosaicing.
 
-    Returns an RGB numpy array (`uint16` for bit_depth=16, `uint8` for bit_depth=8).
+    Returns an RGB numpy array:
+      - `float32` (unclipped scene-referred linear) when `bit_depth == 32`
+      - `uint16` (sRGB, or linear if `linear=True`) when `bit_depth == 16`
+      - `uint8` (sRGB) when `bit_depth == 8`
     """
     h, w = frame_set.frames[0].shape
     shifts = frame_set.shifts
@@ -147,10 +164,9 @@ def combine_4shot(
     linear_srgb = np.tensordot(cam_rgb, cam_to_srgb.T, axes=1)
     np.maximum(linear_srgb, 0.0, out=linear_srgb)
 
-    # Optional LibRaw-style auto-brightness (maps (1 - thr) percentile luminance near 1.0)
+    # Optional LibRaw-style auto-brightness (maps (1 - thr) percentile luminance near 0.95)
     gain = float(2.0 ** exposure_ev)
     if auto_bright:
-        # Subsample for fast percentile calculation
         lum = (
             0.2126 * linear_srgb[::4, ::4, 0]
             + 0.7152 * linear_srgb[::4, ::4, 1]
@@ -162,20 +178,57 @@ def combine_4shot(
 
     linear_srgb *= gain
 
-    # Apply sRGB gamma & camera orientation
-    srgb = _srgb_gamma(linear_srgb)
-    srgb = _apply_flip(srgb, frame_set.flip)
+    # 32-bit float linear: preserve full unclipped HDR/scene-referred range (>1.0 intact)
+    if bit_depth == 32:
+        out = _apply_flip(linear_srgb, frame_set.flip)
+        return np.ascontiguousarray(out.astype(np.float32))
+
+    # Apply sRGB gamma unless linear 16-bit was explicitly requested
+    encoded = np.clip(linear_srgb, 0.0, 1.0) if linear else srgb_gamma(linear_srgb)
+    encoded = _apply_flip(encoded, frame_set.flip)
 
     if bit_depth == 16:
-        return np.clip(np.round(srgb * 65535.0), 0, 65535).astype(np.uint16)
-    return np.clip(np.round(srgb * 255.0), 0, 255).astype(np.uint8)
+        return np.clip(np.round(encoded * 65535.0), 0, 65535).astype(np.uint16)
+    return np.clip(np.round(encoded * 255.0), 0, 255).astype(np.uint8)
 
 
 def save_pixelshift_image(rgb_img: np.ndarray, output_path: str | Path) -> Path:
-    """Save an RGB uint8 or uint16 image to PNG or TIFF via OpenCV."""
+    """
+    Save an RGB uint8, uint16, or float32 image to PNG, TIFF, or OpenEXR (.exr).
+
+    - `.exr`: writes 32-bit float ZIP-compressed OpenEXR (ideal for Blender / linear workflows).
+    - `.tif` / `.tiff`: writes 32-bit float, 16-bit uint16, or 8-bit uint8 TIFF.
+    - `.png`: writes 16-bit uint16 or 8-bit uint8 PNG (float32 inputs are gamma-encoded to 16-bit).
+    """
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
-    bgr = cv2.cvtColor(rgb_img, cv2.COLOR_RGB2BGR)
+    ext = out.suffix.lower()
+
+    if ext == ".exr":
+        import OpenEXR
+
+        if rgb_img.dtype == np.float32:
+            exr_rgb = np.ascontiguousarray(rgb_img)
+        elif rgb_img.dtype == np.uint16:
+            exr_rgb = np.ascontiguousarray(rgb_img.astype(np.float32) / 65535.0)
+        else:
+            exr_rgb = np.ascontiguousarray(rgb_img.astype(np.float32) / 255.0)
+
+        header = {
+            "compression": OpenEXR.ZIP_COMPRESSION,
+            "type": OpenEXR.scanlineimage,
+        }
+        with OpenEXR.File(header, {"RGB": exr_rgb}) as exr_file:
+            exr_file.write(str(out))
+        return out
+
+    if ext == ".png" and rgb_img.dtype == np.float32:
+        # PNG does not support float32; convert linear float32 to 16-bit sRGB PNG
+        rgb_to_write = np.clip(np.round(srgb_gamma(rgb_img) * 65535.0), 0, 65535).astype(np.uint16)
+    else:
+        rgb_to_write = rgb_img
+
+    bgr = cv2.cvtColor(rgb_to_write, cv2.COLOR_RGB2BGR)
     ok = cv2.imwrite(str(out), bgr)
     if not ok:
         raise IOError(f"Failed to write output image to {out}")

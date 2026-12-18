@@ -91,9 +91,9 @@ Cross-platform (Linux/macOS/Windows) reconstruction of Sony Pixel-Shift Multi-Sh
   - [x] Combine the 4 shifted Bayer frames so every pixel site receives direct, un-interpolated R, G1, G2, and B measurements (eliminating Bayer demosaicing artifacts, color moiré, and false color).
   - [x] Apply black-level subtraction, camera/daylight/auto white balance, camera-to-sRGB color matrix, exposure/auto-brightness, sRGB gamma, and orientation flip.
 - [x] **Export Pipeline & Basic UI**:
-  - [x] Export as **16-bit PNG**, **8-bit PNG**, or **16-bit TIFF**.
-  - [x] CLI runner (`python -m core.pixelshift ...`) verified end-to-end (~4.7s for 18MP 16-bit PNG).
-  - [x] Basic `PIXEL-SHIFT` tab in `vapor_ui.py` (`ui_pixelshift.py`) with 4-file picker, background worker thread, WB/EV/bit-depth controls, pan/zoom preview, and PNG/TIFF export.
+  - [x] Export as **32-bit float linear OpenEXR (`.exr`)**, **32-bit float linear TIFF**, **16-bit linear/sRGB TIFF**, **16-bit PNG**, or **8-bit PNG**.
+  - [x] CLI runner (`python -m core.pixelshift ...`) verified end-to-end (~4.7s for 18MP 16-bit PNG, plus 32-bit float linear EXR/TIFF).
+  - [x] Basic `PIXEL-SHIFT` tab in `vapor_ui.py` (`ui_pixelshift.py`) with 4-file picker, background worker thread, WB/EV/output-mode controls, pan/zoom preview, and EXR/TIFF/PNG export.
 
 ### Phase 2B — Motion Compensation & Quality Controls
 - [ ] **Motion / Artifact Masking**:
