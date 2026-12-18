@@ -11,7 +11,9 @@ from .analyzer import (
     load_calibration_image,
     render_diagnostic_overlay,
 )
+from .apply import apply_lens_profile, interpolate_lens_sample
 from .exif import ExifInfo, read_exif
+from .export_blender import export_blender_script, export_profile_csv
 from .profile import (
     SCHEMA_VERSION,
     SENSOR_PRESETS_MM,
@@ -77,4 +79,8 @@ __all__ = [
     "analyze_sharpness",
     "analyze_lens_sample",
     "render_diagnostic_overlay",
+    "interpolate_lens_sample",
+    "apply_lens_profile",
+    "export_blender_script",
+    "export_profile_csv",
 ]

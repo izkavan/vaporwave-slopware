@@ -54,23 +54,20 @@ Detect, archive, visualize, recreate, exaggerate, and export optical characteris
   - [x] Measure center, midframe, and edge/corner contrast-normalized acutance + effective FOV (for near vs. far focus-breathing tracking).
   - [x] Render visual diagnostic overlay (detected corners, 25× magnified R/B CA vectors, sampled color patch boxes, and Vaporwave HUD) wired into **LENS LAB** (`ANALYZE ROW` / `ANALYZE ALL`).
 
-### Phase 1C — Interpolation, Emulation & Exaggeration
-- [ ] **Parameter Interpolation Engine**:
-  - [ ] Interpolate optical parameters smoothly for any arbitrary `(focal_length, aperture, focus_distance)` between archived anchor points.
-- [ ] **Lens Applicator Engine** (`core/lens/apply.py`):
-  - [ ] **Undistort / Correct mode:** Remove a lens's distortion, CA, and vignetting from a photo.
-  - [ ] **Recreate / Emulate mode:** Apply an archived lens's optical fingerprint onto *any* target image.
-  - [ ] **Creative Exaggeration controls:** Independent multipliers (e.g., `0%` to `300%` or negative inversion) for distortion, chromatic aberration, vignetting, color cast, and corner softness.
-- [ ] **Vaporwave UI Integration**:
-  - [ ] *Lens Lab* tab for guided image-set ingestion, running analysis, inspecting visual diagnostic overlays (distortion grid, CA vectors, vignette curve), and saving/loading profiles in a local `lens_profiles/` library.
-  - [ ] *Lens Emulation* mode/panel to apply archived profiles with live sliders.
+### Phase 1C — Interpolation, Emulation & Exaggeration *(Complete)*
+- [x] **Parameter Interpolation Engine** (`core/lens/apply.py`):
+  - [x] Smoothly interpolate optical parameters in log-focal / log-aperture / focus space for any arbitrary `(focal_length, aperture, focus_blend)` between archived anchor points.
+- [x] **Lens Applicator Engine** (`core/lens/apply.py`):
+  - [x] **Undistort / Correct mode:** Remove a lens's distortion, lateral CA, vignetting, and color cast from a photo.
+  - [x] **Recreate / Emulate mode:** Apply an archived lens's optical fingerprint onto *any* target image in a single distortion+CA remap pass.
+  - [x] **Creative Exaggeration controls:** Independent multipliers (`0%`–`300%` for distortion, CA, vignetting; `0%`–`200%` for color cast & corner softness).
+- [x] **Vaporwave UI Integration** (`ui_lens.py`):
+  - [x] *Lens Lab* tab supports guided image-set ingestion, analysis with visual diagnostic overlays, live lens emulation/correction with exaggeration sliders, PNG export, and `.vplens.json` library I/O.
 
-### Phase 1D — External Export (Blender & Beyond)
-- [ ] **Blender Exporter** (`core/lens/export_blender.py`):
-  - [ ] Export a standalone Blender Python script (`.py`) that configures:
-    - A Blender Camera matching focal length and sensor width.
-    - A Blender Compositor Node Group reproducing geometric distortion (Polynomial `k1, k2, k3` / `Lens Distortion` node), lateral CA (channel dispersion), radial vignette mask, and color cast.
-  - [ ] Export raw JSON/CSV parameter tables for external tools (e.g., Lensfun XML compatibility as an optional future format).
+### Phase 1D — External Export (Blender & Beyond) *(Complete)*
+- [x] **Blender Exporter** (`core/lens/export_blender.py`):
+  - [x] Export standalone Blender 3.x / 4.x Python scripts (`.py`) creating a matching physical Camera (focal length, sensor width, f-stop, Brown-Conrady `k1/k2/k3/p1/p2` custom properties) and a reusable Compositor Node Group (`Lens Distortion`, `Dispersion`, radial `Vignette`, and `Color Balance`).
+  - [x] Export flat CSV parameter tables (`export_profile_csv`) for external tools & spreadsheets.
 
 ---
 

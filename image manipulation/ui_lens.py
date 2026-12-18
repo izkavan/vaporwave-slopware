@@ -21,6 +21,7 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSlider,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
@@ -36,8 +37,12 @@ from core.lens import (
     LensMetadata,
     LensProfile,
     analyze_lens_sample,
+    apply_lens_profile,
+    export_blender_script,
+    export_profile_csv,
     generate_calibration_target,
     generate_required_samples,
+    interpolate_lens_sample,
     load_calibration_image,
     read_exif,
     render_diagnostic_overlay,
@@ -53,6 +58,8 @@ class LensLabTab(QWidget):
         super().__init__()
         self.profile: Optional[LensProfile] = None
         self.profiles_dir = Path(__file__).parent / "lens_profiles"
+        self.target_rgb: Optional[np.ndarray] = None
+        self.last_output_rgb: Optional[np.ndarray] = None
 
         root_layout = QHBoxLayout(self)
 
@@ -176,6 +183,85 @@ class LensLabTab(QWidget):
         form.addRow(io_row)
 
         ctrl_layout.addWidget(profile_box)
+
+        # --- Section 3: Emulate / Correct & Blender Export ---
+        apply_box = QGroupBox("3. EMULATE / CORRECT & EXPORT")
+        aform = QFormLayout(apply_box)
+
+        self.load_target_img_btn = QPushButton("LOAD IMAGE TO PROCESS")
+        self.load_target_img_btn.clicked.connect(self.load_target_image)
+        aform.addRow(self.load_target_img_btn)
+
+        self.apply_mode_combo = QComboBox()
+        self.apply_mode_combo.addItems(["Emulate (Apply Lens)", "Correct (Remove Lens)"])
+        aform.addRow("Mode:", self.apply_mode_combo)
+
+        self.eval_mm_spin = QDoubleSpinBox()
+        self.eval_mm_spin.setRange(4.0, 2000.0)
+        self.eval_mm_spin.setValue(50.0)
+        self.eval_mm_spin.setSuffix(" mm")
+        aform.addRow("Focal:", self.eval_mm_spin)
+
+        self.eval_f_spin = QDoubleSpinBox()
+        self.eval_f_spin.setRange(0.7, 64.0)
+        self.eval_f_spin.setSingleStep(0.1)
+        self.eval_f_spin.setValue(1.8)
+        self.eval_f_spin.setPrefix("f/")
+        aform.addRow("Aperture:", self.eval_f_spin)
+
+        self.focus_slider = QSlider(Qt.Orientation.Horizontal)
+        self.focus_slider.setRange(0, 100)
+        self.focus_slider.setValue(100)
+        aform.addRow("Focus (N->F):", self.focus_slider)
+
+        def _make_pct_slider(default_val: int, max_val: int = 300):
+            row_l = QHBoxLayout()
+            sl = QSlider(Qt.Orientation.Horizontal)
+            sl.setRange(0, max_val)
+            sl.setValue(default_val)
+            lbl = QLabel(f"{default_val}%")
+            lbl.setFixedWidth(44)
+            sl.valueChanged.connect(lambda v, l=lbl: l.setText(f"{v}%"))
+            row_l.addWidget(sl)
+            row_l.addWidget(lbl)
+            return sl, row_l
+
+        self.dist_slider, dist_row = _make_pct_slider(100, 300)
+        aform.addRow("Distortion:", dist_row)
+
+        self.ca_slider, ca_row = _make_pct_slider(100, 300)
+        aform.addRow("Chromatic Ab:", ca_row)
+
+        self.vig_slider, vig_row = _make_pct_slider(100, 300)
+        aform.addRow("Vignetting:", vig_row)
+
+        self.color_slider, col_row = _make_pct_slider(100, 200)
+        aform.addRow("Color Cast:", col_row)
+
+        self.soft_slider, soft_row = _make_pct_slider(0, 200)
+        aform.addRow("Corner Soft:", soft_row)
+
+        run_row = QHBoxLayout()
+        self.apply_btn = QPushButton("APPLY LENS")
+        self.apply_btn.clicked.connect(self.run_apply_lens)
+        run_row.addWidget(self.apply_btn)
+
+        self.export_res_btn = QPushButton("EXPORT PNG")
+        self.export_res_btn.clicked.connect(self.export_applied_image)
+        run_row.addWidget(self.export_res_btn)
+        aform.addRow(run_row)
+
+        ext_row = QHBoxLayout()
+        self.export_blender_btn = QPushButton("EXPORT BLENDER (.py)")
+        self.export_blender_btn.clicked.connect(self.export_to_blender)
+        ext_row.addWidget(self.export_blender_btn)
+
+        self.export_csv_btn = QPushButton("EXPORT CSV")
+        self.export_csv_btn.clicked.connect(self.export_to_csv)
+        ext_row.addWidget(self.export_csv_btn)
+        aform.addRow(ext_row)
+
+        ctrl_layout.addWidget(apply_box)
 
         self.status_label = QLabel("Generate a calibration target or build a lens capture matrix.")
         self.status_label.setWordWrap(True)
@@ -430,6 +516,96 @@ class LensLabTab(QWidget):
         if errors:
             QMessageBox.warning(self, "Some Rows Failed", "\n".join(errors))
         self.status_label.setText(f"Analyzed {analyzed_count} sample(s).")
+
+    def load_target_image(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Select Image to Apply/Correct Lens Profile",
+            "",
+            "Images & RAW (*.png *.jpg *.jpeg *.tif *.tiff *.ARW *.arw *.DNG *.dng);;All Files (*)",
+        )
+        if not path:
+            return
+        try:
+            self.target_rgb = load_calibration_image(path)
+            self._display_rgb(self.target_rgb)
+            self.status_label.setText(f"Loaded target image: {Path(path).name}")
+        except Exception as exc:
+            QMessageBox.critical(self, "Load Failed", str(exc))
+
+    def run_apply_lens(self):
+        if self.profile is None:
+            QMessageBox.information(self, "No Profile", "Build/load and analyze a lens profile first.")
+            return
+        if self.target_rgb is None:
+            QMessageBox.information(self, "No Target Image", "Click 'LOAD IMAGE TO PROCESS' first.")
+            return
+        try:
+            sample = interpolate_lens_sample(
+                self.profile,
+                focal_mm=self.eval_mm_spin.value(),
+                aperture_fstop=self.eval_f_spin.value(),
+                focus_blend=self.focus_slider.value() / 100.0,
+            )
+            mode = "emulate" if self.apply_mode_combo.currentText().startswith("Emulate") else "correct"
+            out = apply_lens_profile(
+                self.target_rgb,
+                sample,
+                self.profile.metadata,
+                mode=mode,
+                distortion_strength=self.dist_slider.value() / 100.0,
+                ca_strength=self.ca_slider.value() / 100.0,
+                vignette_strength=self.vig_slider.value() / 100.0,
+                color_strength=self.color_slider.value() / 100.0,
+                softness_strength=self.soft_slider.value() / 100.0,
+            )
+            self.last_output_rgb = out
+            self._display_rgb(out)
+            self.status_label.setText(
+                f"Applied '{self.profile.metadata.name}' ({mode}, {sample.focal_length_mm:g}mm f/{sample.aperture_fstop:g})"
+            )
+        except Exception as exc:
+            QMessageBox.critical(self, "Apply Failed", str(exc))
+
+    def export_applied_image(self):
+        if self.last_output_rgb is None:
+            QMessageBox.information(self, "Nothing to Export", "Click 'APPLY LENS' first.")
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "Export Processed Image", "lens_emulated.png", "PNG (*.png);;JPEG (*.jpg)")
+        if not path:
+            return
+        cv2.imwrite(path, cv2.cvtColor(self.last_output_rgb, cv2.COLOR_RGB2BGR))
+        self.status_label.setText(f"Exported -> {Path(path).name}")
+
+    def export_to_blender(self):
+        if self.profile is None:
+            QMessageBox.information(self, "No Profile", "Build or load a lens profile first.")
+            return
+        safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in self.profile.metadata.name).strip("_")
+        default_name = f"blender_{safe_name or 'lens'}.py"
+        path, _ = QFileDialog.getSaveFileName(self, "Export Blender Python Script", default_name, "Python Script (*.py)")
+        if not path:
+            return
+        saved = export_blender_script(
+            self.profile,
+            path,
+            focal_mm=self.eval_mm_spin.value(),
+            aperture_fstop=self.eval_f_spin.value(),
+            focus_blend=self.focus_slider.value() / 100.0,
+            strength=self.dist_slider.value() / 100.0,
+        )
+        self.status_label.setText(f"Exported Blender script -> {saved.name}")
+
+    def export_to_csv(self):
+        if self.profile is None:
+            QMessageBox.information(self, "No Profile", "Build or load a lens profile first.")
+            return
+        safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in self.profile.metadata.name).strip("_")
+        path, _ = QFileDialog.getSaveFileName(self, "Export Lens CSV", f"{safe_name or 'lens'}.csv", "CSV (*.csv)")
+        if not path:
+            return
+        saved = export_profile_csv(self.profile, path)
+        self.status_label.setText(f"Exported CSV -> {saved.name}")
 
     def save_profile(self):
         if self.profile is None:
