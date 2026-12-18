@@ -1,12 +1,13 @@
-"""True-color 4-shot Sony pixel-shift reconstruction and color pipeline."""
+"""True-color 4-shot Sony pixel-shift reconstruction, motion compensation, and color pipeline."""
 
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Optional, Tuple
 
 import cv2
 import numpy as np
 
 from .loader import RawFrameSet
+from .motion import compute_motion_mask, demosaic_single_frame_linear
 
 # Standard IEC 61966-2-1 XYZ (D65) -> Linear sRGB matrix
 XYZ_TO_SRGB = np.array(
@@ -56,6 +57,17 @@ def to_preview_rgb8(rgb_img: np.ndarray, is_linear: bool = False) -> np.ndarray:
     return np.ascontiguousarray(rgb_img)
 
 
+def overlay_motion_mask(preview_rgb8: np.ndarray, motion_mask: Optional[np.ndarray], alpha: float = 0.6) -> np.ndarray:
+    """Highlight motion-masked pixels in neon magenta (#ff00ff) on an 8-bit RGB preview."""
+    if motion_mask is None:
+        return preview_rgb8
+    out = preview_rgb8.astype(np.float32)
+    m = np.clip(motion_mask, 0.0, 1.0)[..., None] * float(alpha)
+    magenta = np.array([255.0, 0.0, 255.0], dtype=np.float32)[None, None, :]
+    blended = out * (1.0 - m) + magenta * m
+    return np.ascontiguousarray(np.clip(np.round(blended), 0, 255).astype(np.uint8))
+
+
 def _apply_flip(img: np.ndarray, flip: int) -> np.ndarray:
     """Apply LibRaw orientation flip code (0=none, 3=180, 5=90 CCW, 6=90 CW)."""
     if flip == 3:
@@ -69,9 +81,14 @@ def _apply_flip(img: np.ndarray, flip: int) -> np.ndarray:
 
 def _resolve_wb_multipliers(
     frame_set: RawFrameSet,
-    wb_mode: Literal["camera", "daylight", "auto"],
+    wb_mode: Literal["camera", "daylight", "auto", "manual"],
     linear_cam_rgb: np.ndarray,
+    manual_wb_rgb: Optional[Tuple[float, float, float]] = None,
 ) -> np.ndarray:
+    if wb_mode == "manual" and manual_wb_rgb is not None:
+        wb = np.array(manual_wb_rgb, dtype=np.float32)
+        g = max(float(wb[1]), 1e-6)
+        return wb / g
     if wb_mode == "camera" and frame_set.camera_wb[1] > 0:
         wb = frame_set.camera_wb[:3].astype(np.float32)
         return wb / wb[1]
@@ -87,20 +104,23 @@ def _resolve_wb_multipliers(
 
 def combine_4shot(
     frame_set: RawFrameSet,
-    wb_mode: Literal["camera", "daylight", "auto"] = "camera",
+    wb_mode: Literal["camera", "daylight", "auto", "manual"] = "camera",
+    manual_wb_rgb: Optional[Tuple[float, float, float]] = None,
     exposure_ev: float = 0.0,
     auto_bright: bool = True,
     auto_bright_thr: float = 0.01,
     bit_depth: Literal[8, 16, 32] = 16,
     linear: bool = False,
-) -> np.ndarray:
+    motion_sensitivity: float = 0.0,
+    return_mask: bool = False,
+) -> np.ndarray | Tuple[np.ndarray, np.ndarray]:
     """
-    Combine 4 shifted Bayer RAW frames into a full-color RGB image with zero demosaicing.
+    Combine 4 shifted Bayer RAW frames into a full-color RGB image with zero demosaicing,
+    with optional inter-frame motion compensation that seamlessly blends single-frame
+    linear demosaiced pixels into moving areas.
 
-    Returns an RGB numpy array:
-      - `float32` (unclipped scene-referred linear) when `bit_depth == 32`
-      - `uint16` (sRGB, or linear if `linear=True`) when `bit_depth == 16`
-      - `uint8` (sRGB) when `bit_depth == 8`
+    Returns an RGB numpy array (`float32`, `uint16`, or `uint8`), or `(rgb, motion_mask)`
+    when `return_mask=True`.
     """
     h, w = frame_set.frames[0].shape
     shifts = frame_set.shifts
@@ -122,6 +142,7 @@ def combine_4shot(
 
     # Accumulate the 4 Bayer channels (0=R, 1=G1, 2=B, 3=G2 in RGBG) directly
     channels = np.empty((4, out_h, out_w), dtype=np.float32)
+    aligned_norm = [] if motion_sensitivity > 0.0 else None
 
     bl = frame_set.black_levels
     wl = frame_set.white_levels
@@ -130,33 +151,62 @@ def combine_4shot(
     # Vectorized phase assignment: for each frame, split the output grid into its 4 (2x2) parities
     for frame, (dy, dx) in zip(frame_set.frames, shifts):
         view = frame[y_start + dy : y_end + dy, x_start + dx : x_end + dx]
+        frame_norm = np.empty((out_h, out_w), dtype=np.float32) if aligned_norm is not None else None
         for py in (0, 1):
             for px in (0, 1):
                 src_y_parity = (y_start + dy + py) % 2
                 src_x_parity = (x_start + dx + px) % 2
                 color_idx = int(pattern[src_y_parity, src_x_parity])
-                raw_slice = view[py::2, px::2].astype(np.float32)
-                channels[color_idx, py::2, px::2] = (raw_slice - bl[color_idx]) / scale[color_idx]
+                norm_slice = (view[py::2, px::2].astype(np.float32) - bl[color_idx]) / scale[color_idx]
+                channels[color_idx, py::2, px::2] = norm_slice
+                if frame_norm is not None:
+                    frame_norm[py::2, px::2] = norm_slice
+        if aligned_norm is not None:
+            aligned_norm.append(frame_norm)
 
     # Map color_desc indices (typically b'RGBG': 0=R, 1=G1, 2=B, 3=G2) into 3-channel CamRGB
     desc = frame_set.color_desc.upper()
     if desc == "RGBG":
         r = channels[0]
-        g = 0.5 * (channels[1] + channels[3])
+        g1, g2 = channels[1], channels[3]
+        g = 0.5 * (g1 + g2)
         b = channels[2]
     else:
         r_idx = [i for i, ch in enumerate(desc) if ch == "R"]
         g_idx = [i for i, ch in enumerate(desc) if ch == "G"]
         b_idx = [i for i, ch in enumerate(desc) if ch == "B"]
         r = np.mean(channels[r_idx], axis=0)
+        g1 = channels[g_idx[0]]
+        g2 = channels[g_idx[-1]]
         g = np.mean(channels[g_idx], axis=0)
         b = np.mean(channels[b_idx], axis=0)
 
     cam_rgb = np.stack([r, g, b], axis=-1)
     np.maximum(cam_rgb, 0.0, out=cam_rgb)
 
+    # Optional motion masking + single-frame linear demosaic blending (in Camera RGB space)
+    if motion_sensitivity > 0.0 and aligned_norm is not None:
+        motion_mask = compute_motion_mask(aligned_norm, g1, g2, sensitivity=motion_sensitivity)
+        if float(motion_mask.max()) > 1e-4:
+            dy0, dx0 = shifts[0]
+            ref_view = frame_set.frames[0][y_start + dy0 : y_end + dy0, x_start + dx0 : x_end + dx0]
+            fallback_cam_rgb = demosaic_single_frame_linear(
+                ref_view,
+                pattern,
+                frame_set.color_desc,
+                bl,
+                wl,
+                y_offset=y_start + dy0,
+                x_offset=x_start + dx0,
+            )
+            np.maximum(fallback_cam_rgb, 0.0, out=fallback_cam_rgb)
+            m = motion_mask[..., None]
+            cam_rgb = (1.0 - m) * cam_rgb + m * fallback_cam_rgb
+    else:
+        motion_mask = np.zeros((out_h, out_w), dtype=np.float32)
+
     # Apply white balance
-    wb = _resolve_wb_multipliers(frame_set, wb_mode, cam_rgb)
+    wb = _resolve_wb_multipliers(frame_set, wb_mode, cam_rgb, manual_wb_rgb=manual_wb_rgb)
     cam_rgb *= wb[None, None, :]
 
     # Convert Camera RGB -> Linear sRGB
@@ -177,19 +227,23 @@ def combine_4shot(
             gain *= 0.95 / white_pt
 
     linear_srgb *= gain
+    motion_mask_out = _apply_flip(motion_mask, frame_set.flip)
 
     # 32-bit float linear: preserve full unclipped HDR/scene-referred range (>1.0 intact)
     if bit_depth == 32:
-        out = _apply_flip(linear_srgb, frame_set.flip)
-        return np.ascontiguousarray(out.astype(np.float32))
+        out = np.ascontiguousarray(_apply_flip(linear_srgb, frame_set.flip).astype(np.float32))
+        return (out, motion_mask_out) if return_mask else out
 
     # Apply sRGB gamma unless linear 16-bit was explicitly requested
     encoded = np.clip(linear_srgb, 0.0, 1.0) if linear else srgb_gamma(linear_srgb)
     encoded = _apply_flip(encoded, frame_set.flip)
 
     if bit_depth == 16:
-        return np.clip(np.round(encoded * 65535.0), 0, 65535).astype(np.uint16)
-    return np.clip(np.round(encoded * 255.0), 0, 255).astype(np.uint8)
+        out = np.clip(np.round(encoded * 65535.0), 0, 65535).astype(np.uint16)
+    else:
+        out = np.clip(np.round(encoded * 255.0), 0, 255).astype(np.uint8)
+
+    return (out, motion_mask_out) if return_mask else out
 
 
 def save_pixelshift_image(rgb_img: np.ndarray, output_path: str | Path) -> Path:

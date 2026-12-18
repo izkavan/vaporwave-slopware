@@ -95,13 +95,13 @@ Cross-platform (Linux/macOS/Windows) reconstruction of Sony Pixel-Shift Multi-Sh
   - [x] CLI runner (`python -m core.pixelshift ...`) verified end-to-end (~4.7s for 18MP 16-bit PNG, plus 32-bit float linear EXR/TIFF).
   - [x] Basic `PIXEL-SHIFT` tab in `vapor_ui.py` (`ui_pixelshift.py`) with 4-file picker, background worker thread, WB/EV/output-mode controls, pan/zoom preview, and EXR/TIFF/PNG export.
 
-### Phase 2B — Motion Compensation & Quality Controls
-- [ ] **Motion / Artifact Masking**:
-  - [ ] Detect inter-frame movement (leaves, water, people) by comparing green channels or luminance across the 4 shifted frames.
-  - [ ] Blend in standard single-frame demosaiced pixels in motion-masked areas to eliminate cross-hatch/grid artifacts.
-- [ ] **Manual & Auto Controls**:
-  - [ ] Exposure / brightness trim, white balance preset (Camera / Auto / Manual), motion-mask sensitivity slider.
-  - [ ] Optional support for non-RAW 4-image sets (PNG/TIFF/JPEG) using sub-pixel phase correlation + super-resolution stacking as a fallback.
+### Phase 2B — Motion Compensation & Quality Controls *(Complete)*
+- [x] **Motion / Artifact Masking** (`core/pixelshift/motion.py`):
+  - [x] Detect inter-frame movement by combining direct `|G1 - G2|` green-channel disparity and 4-frame 2×2 luminance spread with shot-noise normalization and morphological feathering.
+  - [x] Blend in single-frame linear Camera-RGB demosaiced pixels in motion-masked areas (zero color/exposure seams; works identically for 8-bit, 16-bit, and 32-bit float linear EXR/TIFF).
+- [x] **Manual & Auto Controls**:
+  - [x] Exposure EV trim, White Balance (`camera`, `daylight`, `auto`, and `manual` R/B gains), Motion Mask sensitivity slider (`0%`–`100%`), and neon magenta **Show Motion Mask Overlay** preview toggle.
+  - [x] Fallback support for non-RAW 4-image sets (`core/pixelshift/non_raw.py` — PNG/TIFF/JPEG) using sub-pixel phase correlation alignment and motion-rejected stacking.
 
 ### Phase 2C — UI Integration & 16-Shot Support *(Stretch)*
 - [ ] Add **Pixel-Shift** tab to `vapor_ui.py` with 4-slot file picker (or multi-select drag-and-drop), 1:1 loupe zoom preview (comparing single-frame demosaic vs. pixel-shift result), motion-mask overlay preview, and PNG/TIFF export button.
