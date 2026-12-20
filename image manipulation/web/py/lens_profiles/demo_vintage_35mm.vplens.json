@@ -1,0 +1,118 @@
+{
+  "metadata": {
+    "name": "Demo Vintage 35mm f/1.4",
+    "lens_type": "prime",
+    "manufacturer": "Vaporwave Optics",
+    "mount": "E-Mount",
+    "min_focal_mm": 35.0,
+    "max_focal_mm": 35.0,
+    "min_aperture_f": 1.4,
+    "max_aperture_f": 16.0,
+    "sensor_width_mm": 36.0,
+    "sensor_height_mm": 24.0,
+    "notes": "Starter vintage 35mm profile with classic barrel distortion, lateral CA, warm cast, and wide-open vignetting."
+  },
+  "samples": [
+    {
+      "focal_length_mm": 35.0,
+      "aperture_fstop": 1.4,
+      "focus_tier": "far",
+      "focus_distance_m": null,
+      "chart_image_path": "",
+      "flat_field_image_path": "",
+      "camera_body": "Reference",
+      "analyzed": true,
+      "distortion": {
+        "k1": -0.22,
+        "k2": 0.08,
+        "k3": 0.0,
+        "p1": 0.0,
+        "p2": 0.0,
+        "fx": 1860.0,
+        "fy": 1860.0,
+        "cx": 0.5,
+        "cy": 0.5,
+        "reprojection_error_px": 0.08
+      },
+      "chromatic_aberration": {
+        "r_scale": 1.0045,
+        "b_scale": 0.9962,
+        "r_k1": 0.0012,
+        "b_k1": -0.001,
+        "max_corner_shift_px": 5.4
+      },
+      "vignetting": {
+        "v1": -0.46,
+        "v2": -0.14,
+        "v3": 0.0,
+        "corner_falloff_ev": -1.32
+      },
+      "color": {
+        "matrix_3x3": [
+          [1.06, 0.02, -0.01],
+          [0.01, 1.0, 0.0],
+          [-0.02, 0.01, 0.93]
+        ],
+        "wb_shift_rgb": [1.07, 1.0, 0.92],
+        "contrast_gamma": 1.06
+      },
+      "sharpness": {
+        "center_acutance": 3.8,
+        "midframe_acutance": 2.9,
+        "corner_acutance": 1.8,
+        "effective_fov_deg": 54.4
+      }
+    },
+    {
+      "focal_length_mm": 35.0,
+      "aperture_fstop": 16.0,
+      "focus_tier": "far",
+      "focus_distance_m": null,
+      "chart_image_path": "",
+      "flat_field_image_path": "",
+      "camera_body": "Reference",
+      "analyzed": true,
+      "distortion": {
+        "k1": -0.21,
+        "k2": 0.07,
+        "k3": 0.0,
+        "p1": 0.0,
+        "p2": 0.0,
+        "fx": 1860.0,
+        "fy": 1860.0,
+        "cx": 0.5,
+        "cy": 0.5,
+        "reprojection_error_px": 0.06
+      },
+      "chromatic_aberration": {
+        "r_scale": 1.002,
+        "b_scale": 0.9985,
+        "r_k1": 0.0005,
+        "b_k1": -0.0004,
+        "max_corner_shift_px": 2.1
+      },
+      "vignetting": {
+        "v1": -0.12,
+        "v2": -0.02,
+        "v3": 0.0,
+        "corner_falloff_ev": -0.22
+      },
+      "color": {
+        "matrix_3x3": [
+          [1.04, 0.01, 0.0],
+          [0.0, 1.0, 0.0],
+          [-0.01, 0.0, 0.96]
+        ],
+        "wb_shift_rgb": [1.04, 1.0, 0.95],
+        "contrast_gamma": 1.02
+      },
+      "sharpness": {
+        "center_acutance": 4.0,
+        "midframe_acutance": 3.8,
+        "corner_acutance": 3.4,
+        "effective_fov_deg": 54.4
+      }
+    }
+  ],
+  "schema_version": "1.0"
+}

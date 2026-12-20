@@ -126,19 +126,19 @@ Run the Vaporwave Image Generator from any web browser (desktop or phone) as a *
 > - **WebGL / WebGPU shaders** can accelerate real-time preview sliders and distortion/CA effects on mobile GPUs.
 > - **Mobile RAM guardrail:** Heavy 4× RAW pixel-shift sets can exceed mobile browser tab memory limits, so the web app will stream/tile where possible and warn cleanly on oversized RAW inputs.
 
-### Phase 3A — Static Web Shell & Mobile-First Vaporwave UI
-- [ ] Create `web/` static app (HTML/CSS/JS, hostable on GitHub Pages / Netlify / any static host) with Vaporwave styling (`#1a0b2e`, `#00ffff`, `#ff00ff`).
-- [ ] Responsive layout: 3-column desktop view + mobile bottom-bar layout (*Modes*, *Inputs*, *Params*, *Tools*) with pinch-to-zoom canvas and phone photo-library picker.
-- [ ] Add Progressive Web App (PWA) manifest + service worker so it works offline and can be added to a phone's Home Screen.
+### Phase 3A — Static Web Shell & Mobile-First Vaporwave UI *(Complete)*
+- [x] Created `web/` pure static app (`index.html`, `styles.css`, `app.js`, `serve.py`) — zero build step, hostable on GitHub Pages / Netlify / any static host, matching the Vaporwave palette (`#1a0b2e`, `#00ffff`, `#ff00ff`).
+- [x] Responsive layout: 3-column desktop view + mobile bottom navigation bar (*MODES*, *INPUTS*, *CANVAS*, *PARAMS*) with Pointer-Event pinch-to-zoom/pan canvas and direct phone photo-library upload.
+- [x] Progressive Web App (PWA) support: `manifest.webmanifest`, `icon.svg`, and offline-caching `sw.js` service worker.
 
-### Phase 3B — Client-Side WASM / Pyodide Processing Engine (Web Worker)
-- [ ] Run **Pyodide** (Python + NumPy + OpenCV compiled to WebAssembly) inside a dedicated **Web Worker** so the browser UI never freezes.
-- [ ] Load the existing `modes/*.py` plugins directly in the browser worker (single source of truth between desktop Python and web!).
-- [ ] Support fast downscaled previews while dragging sliders on mobile, and full-resolution local PNG export on click.
+### Phase 3B — Client-Side WASM / Pyodide Processing Engine (Web Worker) *(Complete)*
+- [x] Dedicated **Pyodide Web Worker** (`web/worker.js`) loading Python + NumPy + OpenCV-Python in WebAssembly so the browser UI stays responsive.
+- [x] Single-source-of-truth asset sync (`web/sync_assets.py` → `web/py/` + `manifest.json`) loading all 24 existing `modes/*.py` plugins and `lens_profiles/*.vplens.json` directly into the browser worker.
+- [x] Fast downscaled preview mode (`960px` / `1440px` / `Full`) for snappy mobile slider scrubbing, plus 100% native full-resolution local PNG export.
 
-### Phase 3C — WebGL Acceleration & Browser RAW/Lens Support *(Stretch)*
-- [ ] Port real-time lens distortion / CA / vignette preview to WebGL2 fragment shaders for instant 60fps mobile scrubbing.
-- [ ] Evaluate LibRaw-WASM (`libraw-wasm` / Emscripten build) for client-side `.ARW` decoding in the browser with tiled memory management.
+### Phase 3C — WebGL2 Acceleration & Browser RAW/Lens Support *(Complete)*
+- [x] Real-time 60fps **WebGL2 Fragment Shader** (`web/webgl_lens.js`) implementing Brown-Conrady distortion, bipolar lateral CA, radial vignetting, 3×3 color cast/gamma, vintage halation bloom, Petzval swirl, Isolate/Solo, Optical Diff/Ghost view, and Franken-Lens A/B morphing directly on the phone/desktop GPU (works immediately with zero wait for Pyodide!).
+- [x] Browser 4-shot sub-pixel alignment & motion-masked stacking (`web/pixelshift_browser.js` + OpenCV WASM worker) with automatic mobile RAM and Sony `.ARW` RAW guardrails.
 
 ---
 

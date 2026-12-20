@@ -19,7 +19,7 @@ import cv2
 import numpy as np
 
 import compositor
-from core.pipeline import transform_channel
+from core.pipeline import adjust_channel_tone, transform_channel
 
 
 # Signal types and their Vaporwave color hex codes
@@ -357,6 +357,23 @@ def _exec_feedback(
     return {"OUT": acc, "SEND": src}
 
 
+def _exec_tone_adjust(
+    inputs: Dict[str, np.ndarray],
+    params: Dict[str, Any],
+    context: Dict[str, Any],
+) -> Dict[str, np.ndarray]:
+    src = ensure_bgr(inputs["IN"])
+    out = adjust_channel_tone(
+        src,
+        exposure_ev=float(params.get("exposure_ev", 0.0)),
+        wb_temp=float(params.get("wb_temp", 0.0)),
+        wb_tint=float(params.get("wb_tint", 0.0)),
+        contrast=float(params.get("contrast", 1.0)),
+        saturation=float(params.get("saturation", 1.0)),
+    )
+    return {"OUT": ensure_bgr(out)}
+
+
 def _exec_crt(
     inputs: Dict[str, np.ndarray],
     params: Dict[str, Any],
@@ -545,6 +562,21 @@ def build_module_registry() -> Dict[str, ModuleTypeSpec]:
                 ("fill", "combo", ["Black", "Reflect", "Wrap"], "Border fill mode."),
             ],
             executor=_exec_transform,
+        ),
+        ModuleTypeSpec(
+            type_id="builtin:tone_adjust",
+            name="Tone / WB Adjust",
+            category="Utility",
+            inputs=[PortSpec("IN", "IN", "in", "rgb", required=True)],
+            outputs=[PortSpec("OUT", "OUT", "out", "rgb")],
+            parameters=[
+                ("exposure_ev", "float_slider", (-3.0, 3.0, 0.0), "Exposure adjustment in EV stops (-3.0 to +3.0)."),
+                ("wb_temp", "spin", (-100, 100, 0), "White balance temperature (-100 cool blue to +100 warm amber)."),
+                ("wb_tint", "spin", (-100, 100, 0), "White balance tint (-100 green to +100 magenta)."),
+                ("contrast", "float_slider", (0.2, 3.0, 1.0), "Contrast multiplier around mid-gray (0.2 to 3.0)."),
+                ("saturation", "float_slider", (0.0, 3.0, 1.0), "Color saturation multiplier (0.0 grayscale to 3.0 vivid)."),
+            ],
+            executor=_exec_tone_adjust,
         ),
         ModuleTypeSpec(
             type_id="builtin:feedback",

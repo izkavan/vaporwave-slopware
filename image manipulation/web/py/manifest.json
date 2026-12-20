@@ -1,0 +1,46 @@
+{
+  "modes": [
+    "modes/aerochrome.py",
+    "modes/asymmetric__comp.py",
+    "modes/bayer.py",
+    "modes/bitwise__glitch.py",
+    "modes/channel__quant.py",
+    "modes/chromatic__tear.py",
+    "modes/contrast__flips.py",
+    "modes/cross__hatch.py",
+    "modes/direct_rgb.py",
+    "modes/edge__bitwise.py",
+    "modes/edge__masks.py",
+    "modes/false__color.py",
+    "modes/freq__inversion.py",
+    "modes/frequency__separation.py",
+    "modes/ghost__echo.py",
+    "modes/lens__emulation.py",
+    "modes/luma__chroma.py",
+    "modes/ndvi.py",
+    "modes/neutral__isolation.py",
+    "modes/pca.py",
+    "modes/pixel__sort.py",
+    "modes/thermal.py",
+    "modes/threshold__mask.py",
+    "modes/zonal__sort.py"
+  ],
+  "core_files": [
+    "utils.py",
+    "compositor.py",
+    "core/__init__.py",
+    "core/pipeline.py",
+    "core/patchbay.py",
+    "core/lens/__init__.py",
+    "core/lens/analyzer.py",
+    "core/lens/apply.py",
+    "core/lens/exif.py",
+    "core/lens/export_blender.py",
+    "core/lens/profile.py",
+    "core/lens/target_gen.py"
+  ],
+  "lens_profiles": [
+    "lens_profiles/demo_tele_85mm_swirl.vplens.json",
+    "lens_profiles/demo_vintage_35mm.vplens.json"
+  ]
+}

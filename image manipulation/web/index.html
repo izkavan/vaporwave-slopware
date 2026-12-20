@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1a0b2e" />
+  <title>Vaporwave Image Processing Suite — Local Web App</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="top-bar">
+    <div class="brand">
+      <img src="./icon.svg" alt="" class="brand-icon" width="28" height="28" />
+      <span class="brand-title">VAPORWAVE SUITE</span>
+      <span class="badge" id="engine-badge">WASM: Booting...</span>
+    </div>
+
+    <nav class="workspace-tabs" aria-label="Workspaces">
+      <button class="ws-tab active" data-ws="compositor" type="button">COMPOSITOR</button>
+      <button class="ws-tab" data-ws="patchbay" type="button">PATCHBAY</button>
+      <button class="ws-tab" data-ws="lens" type="button">LENS LAB (GPU)</button>
+      <button class="ws-tab" data-ws="stack" type="button">4-SHOT STACK</button>
+    </nav>
+  </header>
+
+  <div class="boot-bar" id="boot-bar">
+    <progress id="boot-progress" max="100" value="5"></progress>
+    <span id="boot-text">Initializing client-side Python/OpenCV WASM... (WebGL2 Lens Lab is ready now!)</span>
+  </div>
+
+  <!-- WORKSPACE 1: COMPOSITOR (Pyodide WASM running modes/*.py) -->
+  <main class="workspace active" id="ws-compositor" data-mobile-pane="canvas">
+    <aside class="panel panel-modes scroller" data-pane="modes">
+      <div class="panel-header">
+        <h2>MODES</h2>
+        <input type="search" id="mode-search" class="text-input" placeholder="Filter modes..." aria-label="Filter modes" />
+      </div>
+      <ul class="mode-list" id="mode-list" role="listbox" aria-label="Processing modes"></ul>
+    </aside>
+
+    <section class="panel panel-center" data-pane="canvas">
+      <div class="channels-strip scroller" id="channels-strip" data-pane="inputs">
+        <div class="channel-card" data-ch="R">
+          <div class="channel-head">
+            <span class="ch-tag ch-r">R</span>
+            <label class="file-btn">
+              Load
+              <input type="file" accept="image/*" data-ch-input="R" hidden />
+            </label>
+            <button type="button" class="mini-btn" data-ch-toggle="R" title="Open R channel transform &amp; tone controls">±</button>
+          </div>
+          <div class="thumb-box" data-ch-drop="R">
+            <img class="thumb-img" id="thumb-R" alt="Red channel preview" hidden />
+            <span class="thumb-placeholder">Tap to load R</span>
+          </div>
+        </div>
+
+        <div class="channel-card" data-ch="G">
+          <div class="channel-head">
+            <span class="ch-tag ch-g">G</span>
+            <label class="file-btn">
+              Load
+              <input type="file" accept="image/*" data-ch-input="G" hidden />
+            </label>
+            <button type="button" class="mini-btn" data-ch-toggle="G" title="Open G channel transform &amp; tone controls">±</button>
+          </div>
+          <div class="thumb-box" data-ch-drop="G">
+            <img class="thumb-img" id="thumb-G" alt="Green channel preview" hidden />
+            <span class="thumb-placeholder">Tap to load G</span>
+          </div>
+        </div>
+
+        <div class="channel-card" data-ch="B">
+          <div class="channel-head">
+            <span class="ch-tag ch-b">B</span>
+            <label class="file-btn">
+              Load
+              <input type="file" accept="image/*" data-ch-input="B" hidden />
+            </label>
+            <button type="button" class="mini-btn" data-ch-toggle="B" title="Open B channel transform &amp; tone controls">±</button>
+          </div>
+          <div class="thumb-box" data-ch-drop="B">
+            <img class="thumb-img" id="thumb-B" alt="Blue channel preview" hidden />
+            <span class="thumb-placeholder">Tap to load B</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="canvas-stage" id="comp-stage">
+        <div class="proc-loader" id="comp-loader" hidden>
+          <div class="proc-track"><div class="proc-bar"></div></div>
+          <span class="proc-label" id="comp-loader-text">Processing...</span>
+        </div>
+        <canvas id="comp-canvas"></canvas>
+        <div class="stage-overlay" id="comp-overlay">NO SIGNAL — LOAD CHANNEL IMAGES</div>
+        <div class="stage-toolbar">
+          <button type="button" class="mini-btn" id="comp-demo-btn">LOAD DEMO PATTERN</button>
+          <button type="button" class="mini-btn" id="comp-reset-view">FIT</button>
+          <span class="perf-tag" id="comp-perf">100% LOCAL</span>
+        </div>
+      </div>
+    </section>
+
+    <aside class="panel panel-params scroller" data-pane="params">
+      <section class="ch-inspector" id="ch-inspector" hidden>
+        <div class="inspector-head">
+          <span class="inspector-title" id="inspector-title">CHANNEL R ADJUST</span>
+          <div class="inspector-tabs">
+            <button type="button" class="mini-btn" data-insp-ch="R">R</button>
+            <button type="button" class="mini-btn" data-insp-ch="G">G</button>
+            <button type="button" class="mini-btn" data-insp-ch="B">B</button>
+            <button type="button" class="mini-btn" id="inspector-close" title="Close channel adjustments">×</button>
+          </div>
+        </div>
+
+        <div class="inspector-group">
+          <div class="group-label">TRANSFORM (scroll wheel supported)</div>
+          <div class="tr-row" data-insp-wrap="x">
+            <div class="tr-head">
+              <label for="insp-x-num">X Offset</label>
+              <input type="number" id="insp-x-num" class="tr-num" data-insp-num="x" value="0" min="-500" max="500" step="0.01" />
+            </div>
+            <input type="range" class="tr-slider" data-insp-slider="x" value="0" min="-500" max="500" step="0.01" aria-label="Channel X offset" />
+          </div>
+          <div class="tr-row" data-insp-wrap="y">
+            <div class="tr-head">
+              <label for="insp-y-num">Y Offset</label>
+              <input type="number" id="insp-y-num" class="tr-num" data-insp-num="y" value="0" min="-500" max="500" step="0.01" />
+            </div>
+            <input type="range" class="tr-slider" data-insp-slider="y" value="0" min="-500" max="500" step="0.01" aria-label="Channel Y offset" />
+          </div>
+          <div class="tr-row" data-insp-wrap="rot">
+            <div class="tr-head">
+              <label for="insp-rot-num">Rotate (°)</label>
+              <input type="number" id="insp-rot-num" class="tr-num" data-insp-num="rot" value="0" min="-180" max="180" step="0.01" />
+            </div>
+            <input type="range" class="tr-slider" data-insp-slider="rot" value="0" min="-180" max="180" step="0.01" aria-label="Channel rotation" />
+          </div>
+          <div class="tr-row tr-fill-row">
+            <label for="insp-fill">Fill Mode</label>
+            <select id="insp-fill">
+              <option value="Black">Black</option>
+              <option value="Reflect">Reflect</option>
+              <option value="Wrap">Wrap</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="inspector-group">
+          <div class="group-label">TONE &amp; WHITE BALANCE</div>
+          <div class="tr-row" data-insp-wrap="ev">
+            <div class="tr-head">
+              <label for="insp-ev-num">Exposure (EV)</label>
+              <input type="number" id="insp-ev-num" class="tr-num" data-insp-num="ev" value="0" min="-3" max="3" step="0.01" />
+            </div>
+            <input type="range" class="tr-slider" data-insp-slider="ev" value="0" min="-3" max="3" step="0.01" aria-label="Exposure EV" />
+          </div>
+          <div class="tr-row" data-insp-wrap="temp">
+            <div class="tr-head">
+              <label for="insp-temp-num">WB Temp</label>
+              <input type="number" id="insp-temp-num" class="tr-num" data-insp-num="temp" value="0" min="-100" max="100" step="0.01" />
+            </div>
+            <input type="range" class="tr-slider" data-insp-slider="temp" value="0" min="-100" max="100" step="0.01" aria-label="White balance temperature" />
+          </div>
+          <div class="tr-row" data-insp-wrap="tint">
+            <div class="tr-head">
+              <label for="insp-tint-num">WB Tint</label>
+              <input type="number" id="insp-tint-num" class="tr-num" data-insp-num="tint" value="0" min="-100" max="100" step="0.01" />
+            </div>
+            <input type="range" class="tr-slider" data-insp-slider="tint" value="0" min="-100" max="100" step="0.01" aria-label="White balance tint" />
+          </div>
+          <div class="tr-row" data-insp-wrap="contrast">
+            <div class="tr-head">
+              <label for="insp-contrast-num">Contrast</label>
+              <input type="number" id="insp-contrast-num" class="tr-num" data-insp-num="contrast" value="1" min="0.2" max="3" step="0.01" />
+            </div>
+            <input type="range" class="tr-slider" data-insp-slider="contrast" value="1" min="0.2" max="3" step="0.01" aria-label="Contrast" />
+          </div>
+          <div class="tr-row" data-insp-wrap="sat">
+            <div class="tr-head">
+              <label for="insp-sat-num">Saturation</label>
+              <input type="number" id="insp-sat-num" class="tr-num" data-insp-num="sat" value="1" min="0" max="3" step="0.01" />
+            </div>
+            <input type="range" class="tr-slider" data-insp-slider="sat" value="1" min="0" max="3" step="0.01" aria-label="Saturation" />
+          </div>
+        </div>
+
+        <button type="button" class="btn-secondary" id="inspector-reset">RESET CHANNEL</button>
+      </section>
+
+      <div class="panel-header">
+        <h2>PARAMETERS</h2>
+        <select id="preview-res" aria-label="Preview resolution">
+          <option value="960">Fast Preview (960px)</option>
+          <option value="1440">HD Preview (1440px)</option>
+          <option value="0">Full Resolution</option>
+        </select>
+      </div>
+      <div class="params-form" id="params-form">
+        <p class="muted">Select a mode to configure parameters.</p>
+      </div>
+      <div class="panel-actions">
+        <button type="button" class="btn-primary" id="btn-reprocess">REPROCESS</button>
+        <button type="button" class="btn-accent" id="btn-export-comp">EXPORT FULL-RES PNG</button>
+      </div>
+    </aside>
+  </main>
+
+  <!-- WORKSPACE 2: EURORACK MODULAR PATCHBAY (core/patchbay.py in Pyodide WASM) -->
+  <main class="workspace" id="ws-patchbay">
+    <aside class="panel panel-modes scroller">
+      <div class="panel-header">
+        <h2>EURORACK MODULES</h2>
+        <select id="pb-preset" aria-label="Starter preset">
+          <option value="Mask-Driven Crossfade">Preset: Mask Crossfade</option>
+          <option value="Freq-Sep + Pixel Sort">Preset: Freq-Sep + Sort</option>
+          <option value="Analog Feedback Trail">Preset: Feedback Trail</option>
+          <option value="Blank">Preset: Blank Rack</option>
+        </select>
+        <input type="search" id="pb-search" class="text-input" placeholder="Filter modules..." aria-label="Filter patchbay modules" />
+      </div>
+      <div class="pb-palette" id="pb-palette">
+        <p class="muted small">Waiting for Pyodide WASM...</p>
+      </div>
+      <div class="panel-actions">
+        <div class="btn-row">
+          <button type="button" class="btn-secondary" id="pb-save-json">SAVE .vppatch</button>
+          <label class="btn-secondary file-label-btn">
+            LOAD .vppatch
+            <input type="file" id="pb-load-json" accept=".json,.vppatch.json" hidden />
+          </label>
+        </div>
+      </div>
+    </aside>
+
+    <section class="panel panel-center">
+      <div class="pb-stage" id="pb-stage">
+        <div class="proc-loader" id="pb-loader" hidden>
+          <div class="proc-track"><div class="proc-bar"></div></div>
+          <span class="proc-label" id="pb-loader-text">Evaluating patchbay...</span>
+        </div>
+        <div class="pb-world" id="pb-world">
+          <svg class="pb-cables" id="pb-cables" width="4000" height="4000" viewBox="-2000 -2000 4000 4000"></svg>
+          <div class="pb-nodes" id="pb-nodes"></div>
+        </div>
+        <div class="stage-toolbar">
+          <button type="button" class="mini-btn" id="pb-load-demo">LOAD DEMO INTO SRC</button>
+          <button type="button" class="mini-btn" id="pb-fit-btn">FIT</button>
+          <span class="perf-tag" id="pb-status">Click Out jack → In jack to patch</span>
+        </div>
+      </div>
+    </section>
+
+    <aside class="panel panel-params scroller">
+      <div class="panel-header">
+        <h2 id="pb-insp-title">MODULE INSPECTOR</h2>
+      </div>
+      <div class="params-form" id="pb-insp-form">
+        <p class="muted small">Click any module on the rack to edit its parameters.</p>
+      </div>
+      <div class="pb-master-box">
+        <div class="group-label">MASTER OUT PREVIEW</div>
+        <canvas id="pb-master-canvas" width="260" height="170"></canvas>
+      </div>
+      <div class="panel-actions">
+        <button type="button" class="btn-primary" id="pb-render-btn">RENDER MASTER</button>
+        <button type="button" class="btn-accent" id="pb-export-btn">EXPORT FULL-RES PNG</button>
+      </div>
+    </aside>
+  </main>
+
+  <!-- WORKSPACE 3: REAL-TIME WEBGL2 LENS LAB (60fps GPU) -->
+  <main class="workspace" id="ws-lens">
+    <aside class="panel panel-lens-ctrl scroller">
+      <h2>WEBGL2 LENS LAB</h2>
+      <p class="muted small">60fps GPU shader — zero server uploads, works offline.</p>
+
+      <div class="btn-row">
+        <label class="btn-primary file-label-btn">
+          LOAD PHOTO
+          <input type="file" id="lens-img-input" accept="image/*" hidden />
+        </label>
+        <button type="button" class="btn-secondary" id="lens-demo-btn">DEMO GRID</button>
+      </div>
+
+      <div class="field">
+        <label for="lens-profile-a">Lens Profile A</label>
+        <select id="lens-profile-a"></select>
+      </div>
+
+      <div class="field">
+        <label for="lens-profile-b">Franken-Lens B (Optional)</label>
+        <select id="lens-profile-b"><option value="">(None)</option></select>
+      </div>
+
+      <div class="field">
+        <label class="btn-secondary file-label-btn">
+          UPLOAD CUSTOM .vplens.json
+          <input type="file" id="lens-json-input" accept=".json,.vplens.json" hidden />
+        </label>
+      </div>
+
+      <div class="field">
+        <div class="field-row">
+          <label for="lens-morph">Morph A → B</label>
+          <span id="val-morph">0%</span>
+        </div>
+        <input type="range" id="lens-morph" min="0" max="100" value="0" />
+      </div>
+
+      <div class="field-grid">
+        <div class="field">
+          <label for="lens-mode">Mode</label>
+          <select id="lens-mode">
+            <option value="emulate">Emulate</option>
+            <option value="correct">Correct</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="lens-isolate">Isolate / Solo</label>
+          <select id="lens-isolate">
+            <option value="all">All</option>
+            <option value="distortion">Distortion</option>
+            <option value="ca">Chromatic Ab</option>
+            <option value="vignette">Vignette</option>
+            <option value="color">Color Cast</option>
+            <option value="halation">Halation</option>
+            <option value="swirl">Petzval Swirl</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field-row">
+        <label class="check-label">
+          <input type="checkbox" id="lens-diff" />
+          <span>Optical Diff / Ghost</span>
+        </label>
+        <input type="number" id="lens-diff-gain" value="4.0" min="1" max="12" step="0.5" class="mini-num" aria-label="Difference gain" />
+      </div>
+
+      <div class="field">
+        <div class="field-row"><label for="lens-dist">Distortion</label><span id="val-dist">100%</span></div>
+        <input type="range" id="lens-dist" min="-300" max="300" value="100" />
+      </div>
+      <div class="field">
+        <div class="field-row"><label for="lens-ca">Chromatic Ab</label><span id="val-ca">100%</span></div>
+        <input type="range" id="lens-ca" min="-300" max="300" value="100" />
+      </div>
+      <div class="field">
+        <div class="field-row"><label for="lens-vig">Vignetting</label><span id="val-vig">100%</span></div>
+        <input type="range" id="lens-vig" min="-300" max="300" value="100" />
+      </div>
+      <div class="field">
+        <div class="field-row"><label for="lens-color">Color Cast</label><span id="val-color">100%</span></div>
+        <input type="range" id="lens-color" min="0" max="200" value="100" />
+      </div>
+      <div class="field">
+        <div class="field-row"><label for="lens-hal">Halation Glow</label><span id="val-hal">0%</span></div>
+        <input type="range" id="lens-hal" min="0" max="200" value="0" />
+      </div>
+      <div class="field">
+        <div class="field-row"><label for="lens-swirl">Petzval Swirl</label><span id="val-swirl">0%</span></div>
+        <input type="range" id="lens-swirl" min="-200" max="200" value="0" />
+      </div>
+
+      <div class="panel-actions">
+        <button type="button" class="btn-secondary" id="lens-reset-btn">RESET SLIDERS</button>
+        <button type="button" class="btn-accent" id="lens-export-btn">EXPORT PNG</button>
+      </div>
+    </aside>
+
+    <section class="panel panel-center">
+      <div class="canvas-stage" id="lens-stage">
+        <canvas id="lens-canvas"></canvas>
+        <div class="stage-overlay" id="lens-overlay" hidden>WebGL2 unavailable</div>
+        <div class="stage-toolbar">
+          <button type="button" class="mini-btn" id="lens-reset-view">FIT</button>
+          <span class="perf-tag" id="lens-perf">WEBGL2 GPU</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- WORKSPACE 3: 4-SHOT STACK & RAW GUARDRAIL -->
+  <main class="workspace" id="ws-stack">
+    <aside class="panel panel-lens-ctrl scroller">
+      <h2>4-SHOT PIXEL-SHIFT</h2>
+      <p class="muted small">
+        Client-side sub-pixel alignment &amp; motion-rejected stacking via OpenCV WASM.
+      </p>
+
+      <label class="btn-primary file-label-btn">
+        SELECT 4 IMAGES
+        <input type="file" id="stack-files-input" accept="image/*,.arw,.ARW,.dng,.DNG" multiple hidden />
+      </label>
+
+      <ul class="stack-file-list" id="stack-file-list"></ul>
+      <div class="guardrail-box" id="stack-warnings" hidden></div>
+
+      <div class="field">
+        <div class="field-row"><label for="stack-motion">Motion Mask</label><span id="val-stack-motion">35%</span></div>
+        <input type="range" id="stack-motion" min="0" max="100" value="35" />
+      </div>
+      <div class="field">
+        <div class="field-row"><label for="stack-ev">Exposure (EV)</label><span id="val-stack-ev">0.0</span></div>
+        <input type="range" id="stack-ev" min="-20" max="20" value="0" />
+      </div>
+
+      <div class="panel-actions">
+        <button type="button" class="btn-primary" id="stack-run-btn" disabled>ALIGN &amp; STACK 4 SHOTS</button>
+        <button type="button" class="btn-accent" id="stack-export-btn" disabled>EXPORT PNG</button>
+      </div>
+    </aside>
+
+    <section class="panel panel-center">
+      <div class="canvas-stage" id="stack-stage">
+        <div class="proc-loader" id="stack-loader" hidden>
+          <div class="proc-track"><div class="proc-bar"></div></div>
+          <span class="proc-label" id="stack-loader-text">Aligning &amp; stacking 4 shots...</span>
+        </div>
+        <canvas id="stack-canvas"></canvas>
+        <div class="stage-overlay" id="stack-overlay">SELECT 4 IMAGES TO ALIGN &amp; STACK</div>
+        <div class="stage-toolbar">
+          <span class="perf-tag" id="stack-perf">BROWSER WASM</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Mobile Bottom Navigation (Compositor sub-panes) -->
+  <nav class="mobile-nav" id="mobile-nav" aria-label="Mobile navigation">
+    <button type="button" class="mob-btn" data-mob="modes">MODES</button>
+    <button type="button" class="mob-btn" data-mob="inputs">INPUTS</button>
+    <button type="button" class="mob-btn active" data-mob="canvas">CANVAS</button>
+    <button type="button" class="mob-btn" data-mob="params">PARAMS</button>
+  </nav>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
